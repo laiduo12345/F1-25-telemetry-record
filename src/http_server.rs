@@ -177,7 +177,9 @@ fn read_http_request(stream: &mut TcpStream) -> Option<ParsedHttpRequest> {
     // A worker must wait for the body when the headers arrive in a separate write.
     stream.set_nonblocking(false).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
-    stream.set_write_timeout(Some(Duration::from_secs(15))).ok()?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(15)))
+        .ok()?;
 
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 2048];
