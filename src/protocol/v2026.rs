@@ -54,13 +54,24 @@ pub fn parse_participants(buf: &[u8]) -> Option<ParticipantsPacket> {
         let team_id = read_u16(buf, base + 5)?;
         let my_team = read_u8(buf, base + 7)? != 0;
         let race_number = read_u8(buf, base + 8)?;
-        let name = v2025::read_cstr(&buf[base + 10..base + 42]);
+        let telemetry_public = read_u8(buf, base + 42)? == 1;
+        let show_online_names = read_u8(buf, base + 43)? == 1;
+        // A network human may temporarily be AI-controlled. Only use a hidden name for
+        // an actual AI driver, never a network player's gamertag, even during takeover.
+        let ai_driver = ai_controlled && read_u16(buf, base + 1)? != u16::MAX;
+        let name = if show_online_names || ai_driver {
+            v2025::read_cstr(&buf[base + 10..base + 42])
+        } else {
+            String::new()
+        };
         participants.push(GridParticipantSnapshot {
             car_index: idx as u8,
             ai_controlled,
             team_id,
             my_team,
             race_number,
+            telemetry_public,
+            show_online_names,
             name,
         });
     }

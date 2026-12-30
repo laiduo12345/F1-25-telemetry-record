@@ -8,12 +8,12 @@ use crate::config::{AddonConfig, HotlapSelectionMode};
 use crate::protocol::DecodedPacket;
 use crate::protocol::types::{
     CarDamageSnapshot, CarSetupSnapshot, CarStatusSnapshot, CarTelemetrySnapshot, EventSnapshot,
-    GridCarLapSnapshot, GridCarStatusSnapshot, GridParticipantSnapshot, LapDataSnapshot,
-    MAX_GRID_CARS, MotionExSnapshot, MotionSnapshot, NO_TEAM_ID, SessionSnapshot, TyreSetsPacket,
-    WeatherForecastSample, WheelValues, actual_tyre_compound_name, ers_deploy_mode_name_for_format,
-    forecast_accuracy_name, fuel_mix_name, is_race_session, pit_status_name, result_status_name,
-    safety_car_status_name, session_type_name, session_type_short, track_name,
-    visual_tyre_compound_name, weather_name,
+    FinalClassificationSnapshot, GridCarLapSnapshot, GridCarStatusSnapshot, GridParticipantSnapshot,
+    LapDataSnapshot, MAX_GRID_CARS, MotionExSnapshot, MotionSnapshot, NO_TEAM_ID, SessionSnapshot,
+    TyreSetsPacket, WeatherForecastSample, WheelValues, actual_tyre_compound_name,
+    ers_deploy_mode_name_for_format, forecast_accuracy_name, fuel_mix_name, is_race_session,
+    pit_status_name, result_status_name, safety_car_status_name, session_type_name,
+    session_type_short, track_name, visual_tyre_compound_name, weather_name,
 };
 use crate::tracker::downsample::{LapTraceBuffer, TraceSample, render_trace_csv};
 use crate::tracker::stats::{
@@ -101,6 +101,12 @@ pub struct RivalGapEntry {
     pub car_index: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub driver_name: Option<String>,
+    /// Absent until a human participant's privacy flags are available. Rival data
+    /// never includes fuel, ERS or wear, even if shared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telemetry_public: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_online_names: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub race_number: Option<u8>,
     #[serde(default)]
@@ -147,6 +153,8 @@ pub struct RacePositionExport {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionInfoExport {
     pub session_uid: String,
+    #[serde(default)]
+    pub network_game: bool,
     pub track_id: i8,
     pub track_name: String,
     pub swofty_track_key: Option<String>,
@@ -264,6 +272,9 @@ pub struct SummaryExport {
     pub session: Option<SessionInfoExport>,
     #[serde(default)]
     pub race_position: Option<RacePositionExport>,
+    /// Official result including penalties. It supersedes the live race_position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_classification: Option<FinalClassificationSnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_tyres: Option<LiveTyresExport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -446,6 +457,9 @@ fn cooldown_elapsed(last: Option<f32>, now_s: f32, cooldown_s: f32) -> bool {
 #[derive(Debug)]
 pub struct TelemetryTracker {
     pub session_uid: Option<u64>,
+    previous_session_uid: Option<u64>,
+    pub final_classification: Option<FinalClassificationSnapshot>,
+    pending_session_end_since: Option<std::time::Instant>,
     pub session_folder_name: Option<String>,
     pub udp_format: u16,
     pub session: Option<SessionSnapshot>,
@@ -457,6 +471,7 @@ pub struct TelemetryTracker {
 
     pub latest_lap: Option<LapDataSnapshot>,
     pub latest_participants: Vec<GridParticipantSnapshot>,
+    participant_count: Option<u8>,
     pub latest_telemetry: Option<CarTelemetrySnapshot>,
     pub latest_motion: Option<MotionSnapshot>,
     pub latest_motion_ex: Option<MotionExSnapshot>,
@@ -524,6 +539,9 @@ impl TelemetryTracker {
     pub fn new() -> Self {
         Self {
             session_uid: None,
+            previous_session_uid: None,
+            final_classification: None,
+            pending_session_end_since: None,
             session_folder_name: None,
             udp_format: 2025,
             session: None,
@@ -534,6 +552,7 @@ impl TelemetryTracker {
             selected_hotlap_override: None,
             latest_lap: None,
             latest_participants: Vec::new(),
+            participant_count: None,
             latest_telemetry: None,
             latest_motion: None,
             latest_motion_ex: None,
@@ -593,7 +612,10 @@ impl TelemetryTracker {
     /// Build a compact session summary snapshot (zero LLM cost) for persisting into persona race memory.
     pub fn build_session_memory_snapshot(&self) -> Option<crate::memory::SessionMemorySnapshot> {
         let sess = self.session.as_ref()?;
-        if self.completed_laps.is_empty() && self.setup_and_pit_events.is_empty() {
+        if self.completed_laps.is_empty()
+            && self.setup_and_pit_events.is_empty()
+            && self.final_classification.is_none_or(|r| r.num_laps == 0)
+        {
             return None;
         }
         let track_name = self.current_track_display();
@@ -703,40 +725,55 @@ impl TelemetryTracker {
                 .min(255) as u8
         });
         let final_position = self
-            .cached_race_position
-            .as_ref()
-            .map(|rp| rp.current_position)
-            .or_else(|| self.latest_lap.map(|l| l.car_position))
-            .filter(|&p| p > 0);
-        let total_cars = self
-            .cached_race_position
-            .as_ref()
-            .map(|rp| rp.total_active_cars)
+            .final_classification
+            .map(|r| r.position)
+            .or_else(|| self.latest_lap.map(|l| l.car_position).filter(|&p| p > 0))
             .or_else(|| {
-                let n = self.latest_participants.len();
-                (n > 0).then_some(n.min(255) as u8)
-            });
+                self.cached_race_position
+                    .as_ref()
+                    .map(|rp| rp.current_position)
+            })
+            .filter(|&p| p > 0);
+        let total_cars = self.participant_count.or_else(|| {
+            self.cached_race_position
+                .as_ref()
+                .map(|rp| rp.total_active_cars)
+                .filter(|&n| n > 0)
+        });
 
         Some(crate::memory::SessionMemorySnapshot {
             track_name,
             session_type,
             weather,
             track_temp_c: sess.track_temperature_c,
-            completed_laps: self.completed_laps.len().min(u16::MAX as usize) as u16,
-            fastest_valid_lap_ms: best_valid.map(|l| l.summary.lap_time_ms),
+            completed_laps: self
+                .final_classification
+                .map(|r| u16::from(r.num_laps))
+                .unwrap_or_else(|| self.completed_laps.len().min(u16::MAX as usize) as u16),
+            fastest_valid_lap_ms: self
+                .final_classification
+                .map(|r| r.best_lap_time_ms)
+                .filter(|&t| t > 0)
+                .or_else(|| best_valid.map(|l| l.summary.lap_time_ms)),
             fastest_s1_ms: best_valid.map(|l| l.summary.sector1_ms),
             fastest_s2_ms: best_valid.map(|l| l.summary.sector2_ms),
             fastest_s3_ms: best_valid.map(|l| l.summary.sector3_ms),
             compound_stats,
             avg_fuel_kg_per_lap: (fuel_cnt > 0).then(|| fuel_sum / f32::from(fuel_cnt)),
             avg_ers_net_mj_per_lap: (ers_cnt > 0).then(|| ers_sum / f32::from(ers_cnt)),
-            pit_stops,
+            pit_stops: self
+                .final_classification
+                .map_or(pit_stops, |r| r.num_pit_stops),
             sc_periods: sess.num_safety_car_periods,
             vsc_periods: sess.num_virtual_safety_car_periods,
             red_flag_periods: sess.num_red_flag_periods,
-            start_position: self.starting_grid_position.filter(|&p| p > 0),
+            start_position: self
+                .final_classification
+                .map(|r| r.grid_position)
+                .filter(|&p| p > 0)
+                .or(self.starting_grid_position.filter(|&p| p > 0)),
             final_position,
-            total_cars,
+            total_cars: self.final_classification.map(|r| r.num_cars).or(total_cars),
             raw_archive_hint: self
                 .session_folder_name
                 .as_ref()
@@ -772,6 +809,32 @@ impl TelemetryTracker {
         folder
     }
 
+    /// The final standings may follow SEND. Wait briefly for ID 8 online, then
+    /// use the latest lap if the datagram was lost. UID changes also flush once.
+    pub fn take_pending_session_end(&mut self) -> Option<crate::memory::SessionMemorySnapshot> {
+        if self.pending_session_end_since?.elapsed() < std::time::Duration::from_secs(3) {
+            return None;
+        }
+        self.finish_session_once()
+    }
+
+    pub(crate) fn flush_pending_session_end(
+        &mut self,
+    ) -> Option<crate::memory::SessionMemorySnapshot> {
+        self.pending_session_end_since?;
+        self.finish_session_once()
+    }
+
+    fn finish_session_once(&mut self) -> Option<crate::memory::SessionMemorySnapshot> {
+        self.pending_session_end_since = None;
+        if self.session_summary_flushed {
+            return None;
+        }
+        let snapshot = self.build_session_memory_snapshot()?;
+        self.session_summary_flushed = true;
+        Some(snapshot)
+    }
+
     pub fn ingest(&mut self, packet: DecodedPacket, config: &AddonConfig) -> TrackerTrigger {
         self.packets_received += 1;
         self.last_packet_utc = Some(Utc::now());
@@ -782,6 +845,7 @@ impl TelemetryTracker {
             | DecodedPacket::LapData(h, _)
             | DecodedPacket::Event(h, _)
             | DecodedPacket::Participants(h, _)
+            | DecodedPacket::FinalClassification(h, _)
             | DecodedPacket::CarSetup(h, _)
             | DecodedPacket::CarTelemetry(h, _)
             | DecodedPacket::CarStatus(h, _)
@@ -794,13 +858,24 @@ impl TelemetryTracker {
 
         let mut trigger = TrackerTrigger::default();
 
+        // A late result or SEND must not close an unrelated session. UDP can
+        // also deliver frames from the previous lobby after a UID transition.
+        let end_packet = matches!(
+            &packet,
+            DecodedPacket::FinalClassification(_, _)
+                | DecodedPacket::Event(_, EventSnapshot::Other([b'S', b'E', b'N', b'D']))
+        );
+        if self.previous_session_uid == Some(hdr.session_uid)
+            || (end_packet && self.session_uid.is_some_and(|uid| uid != hdr.session_uid))
+        {
+            return trigger;
+        }
+
         // Detect new session UID and reset per-session state cleanly (flushing outgoing summary first).
         if hdr.session_uid != 0 {
             if let Some(prev_uid) = self.session_uid {
                 if prev_uid != hdr.session_uid {
-                    if !self.session_summary_flushed {
-                        trigger.ended_session = self.build_session_memory_snapshot();
-                    }
+                    trigger.ended_session = self.finish_session_once();
                     self.reset_for_new_session(hdr.session_uid, hdr.packet_format);
                 }
             } else {
@@ -823,6 +898,10 @@ impl TelemetryTracker {
                 }
             }
             DecodedPacket::Participants(_, p) => {
+                // The participant array is padded to 22/24 even in a small lobby.
+                if p.num_active_cars > 0 && usize::from(p.num_active_cars) <= p.participants.len() {
+                    self.participant_count = Some(p.num_active_cars);
+                }
                 if self.latest_participants != p.participants {
                     self.latest_participants = p.participants;
                     // One-time backfill if Participants arrived right after Lap 1's initial LapData.
@@ -830,8 +909,17 @@ impl TelemetryTracker {
                         && let Some(snap_lap) = self.last_race_pos_player_lap
                     {
                         self.cached_race_position = self.compute_race_position(snap_lap);
+                        // Refresh the exported summary immediately if sharing changes.
+                        trigger.export_summary = true;
                     }
                 }
+            }
+            DecodedPacket::FinalClassification(_, result) => {
+                if self.final_classification != Some(result) {
+                    self.final_classification = Some(result);
+                    trigger.export_summary = true;
+                }
+                trigger.ended_session = self.finish_session_once();
             }
             DecodedPacket::Event(_, ev) => match ev {
                 EventSnapshot::RedFlag => {
@@ -874,17 +962,25 @@ impl TelemetryTracker {
                     self.last_forecast_weather_tier = None;
                 }
                 EventSnapshot::Other(code) => {
-                    if code == *b"SEND"
-                        && !self.session_summary_flushed
-                        && let Some(snap) = self.build_session_memory_snapshot()
-                    {
-                        trigger.ended_session = Some(snap);
-                        self.session_summary_flushed = true;
+                    if code == *b"SEND" && !self.session_summary_flushed {
+                        self.refresh_race_position_now();
+                        trigger.export_summary = true;
+                        if self.final_classification.is_none()
+                            && self.session.as_ref().is_some_and(|s| s.network_game)
+                        {
+                            self.pending_session_end_since
+                                .get_or_insert_with(std::time::Instant::now);
+                        } else {
+                            trigger.ended_session = self.finish_session_once();
+                        }
                     }
                 }
             },
             DecodedPacket::Session(_, s) => {
                 let first_session = self.session.is_none();
+                if first_session && s.network_game {
+                    trigger.export_summary = true;
+                }
                 let prev_weather_id = self.prev_weather_id;
                 let weather_changed = self
                     .session
@@ -1241,11 +1337,17 @@ impl TelemetryTracker {
             DecodedPacket::Ignored(_) => {}
         }
 
-        if !is_ignored {
+        if !is_ignored && self.final_classification.is_none() {
             self.evaluate_pre_race_trigger(config, &mut trigger);
             self.maybe_flush_pending_damage(config, hdr.session_time, &mut trigger);
         }
 
+        if self.final_classification.is_some()
+            || self.pending_session_end_since.is_some()
+            || self.session_summary_flushed
+        {
+            trigger.auto_strategy = None;
+        }
         if trigger.auto_strategy.is_some() {
             trigger.export_summary = true;
         }
@@ -2118,7 +2220,9 @@ impl TelemetryTracker {
     fn reset_for_new_session(&mut self, new_uid: u64, format: u16) {
         let packets = self.packets_received;
         let last_pkt = self.last_packet_utc;
+        let previous_uid = self.session_uid;
         *self = Self::new();
+        self.previous_session_uid = previous_uid;
         self.session_uid = Some(new_uid);
         self.udp_format = format;
         self.packets_received = packets;
@@ -2284,7 +2388,10 @@ impl TelemetryTracker {
     /// so team-radio or MCP calls can compute millisecond-fresh rival/teammate deltas on demand
     /// without parsing all 22/24 cars at 60Hz during normal driving.
     pub fn store_raw_lap_packet(&mut self, raw: &[u8]) {
-        if raw.len() <= self.last_raw_lap_packet.len() {
+        if raw.len() <= self.last_raw_lap_packet.len()
+            && crate::protocol::peek_lap_data_key(raw)
+                .is_some_and(|(uid, _)| self.session_uid.unwrap_or(0) == uid)
+        {
             self.last_raw_lap_packet[..raw.len()].copy_from_slice(raw);
             self.last_raw_lap_len = raw.len();
         }
@@ -2435,6 +2542,8 @@ impl TelemetryTracker {
                         Some(p.name.clone())
                     }
                 }),
+                telemetry_public: part.filter(|p| !p.ai_controlled).map(|p| p.telemetry_public),
+                show_online_names: part.filter(|p| !p.ai_controlled).map(|p| p.show_online_names),
                 race_number: part.map(|p| p.race_number),
                 is_teammate: teammate_car_idx == Some(car.car_index),
                 delta_seconds: ((signed_ms as f64 / 1000.0) * 1000.0).round() as f32 / 1000.0,
@@ -2685,6 +2794,7 @@ impl TelemetryTracker {
                 };
             SessionInfoExport {
                 session_uid: self.session_uid.unwrap_or(0).to_string(),
+                network_game: s.network_game,
                 track_id: s.track_id,
                 track_name: self.current_track_display(),
                 swofty_track_key: self.swofty_track_key.clone(),
@@ -2783,6 +2893,7 @@ impl TelemetryTracker {
             udp_format: self.udp_format,
             session: session_info,
             race_position: self.build_race_position(),
+            final_classification: self.final_classification,
             live_tyres: self.build_live_tyres(),
             tyre_sets: self.build_tyre_sets(),
             fuel_and_ers,

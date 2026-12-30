@@ -49,6 +49,8 @@ pub struct SessionSnapshot {
     pub pit_speed_limit_kph: u8,
     pub game_paused: bool,
     pub is_spectating: bool,
+    #[serde(default)]
+    pub network_game: bool,
     pub safety_car_status_id: u8,
     pub forecast_accuracy_id: u8,
     pub weather_forecast: Vec<WeatherForecastSample>,
@@ -322,6 +324,9 @@ pub struct GridParticipantSnapshot {
     pub team_id: u16,
     pub my_team: bool,
     pub race_number: u8,
+    /// The driver's sharing flags are independent. Neither hides the local player's own data.
+    pub telemetry_public: bool,
+    pub show_online_names: bool,
     pub name: String,
 }
 
@@ -330,6 +335,24 @@ pub struct GridParticipantSnapshot {
 pub struct ParticipantsPacket {
     pub num_active_cars: u8,
     pub participants: Vec<GridParticipantSnapshot>,
+}
+
+/// The player's row of PacketFinalClassificationData (ID 8), shared by the 2025/2026 formats.
+/// Race time excludes penalties. Positions are 1-based, with 0 denoting unavailable grid data.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FinalClassificationSnapshot {
+    pub num_cars: u8,
+    pub position: u8,
+    pub num_laps: u8,
+    pub grid_position: u8,
+    pub points: u8,
+    pub num_pit_stops: u8,
+    pub result_status: u8,
+    pub result_reason: u8,
+    pub best_lap_time_ms: u32,
+    pub total_race_time_s: f64,
+    pub penalties_s: u8,
+    pub num_penalties: u8,
 }
 
 /// Swofty custom track packet (Packet ID 200).

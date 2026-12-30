@@ -6,8 +6,8 @@ pub mod v2026;
 use header::{HEADER_SIZE, PacketHeader, read_u8, read_u32};
 use types::{
     CarDamageSnapshot, CarSetupSnapshot, CarStatusPacket, CarTelemetrySnapshot, EventSnapshot,
-    LapDataPacket, MotionExSnapshot, MotionSnapshot, ParticipantsPacket, SessionSnapshot,
-    SwoftyTrackSnapshot, TyreSetsPacket,
+    FinalClassificationSnapshot, LapDataPacket, MotionExSnapshot, MotionSnapshot, ParticipantsPacket,
+    SessionSnapshot, SwoftyTrackSnapshot, TyreSetsPacket,
 };
 
 pub const PACKET_ID_MOTION: u8 = 0;
@@ -18,6 +18,7 @@ pub const PACKET_ID_PARTICIPANTS: u8 = 4;
 pub const PACKET_ID_CAR_SETUPS: u8 = 5;
 pub const PACKET_ID_CAR_TELEMETRY: u8 = 6;
 pub const PACKET_ID_CAR_STATUS: u8 = 7;
+pub const PACKET_ID_FINAL_CLASSIFICATION: u8 = 8;
 pub const PACKET_ID_CAR_DAMAGE: u8 = 10;
 pub const PACKET_ID_TYRE_SETS: u8 = 12;
 pub const PACKET_ID_MOTION_EX: u8 = 13;
@@ -34,6 +35,7 @@ pub enum DecodedPacket {
     CarSetup(PacketHeader, CarSetupSnapshot),
     CarTelemetry(PacketHeader, CarTelemetrySnapshot),
     CarStatus(PacketHeader, CarStatusPacket),
+    FinalClassification(PacketHeader, FinalClassificationSnapshot),
     CarDamage(PacketHeader, CarDamageSnapshot),
     TyreSets(PacketHeader, TyreSetsPacket),
     MotionEx(PacketHeader, MotionExSnapshot),
@@ -54,6 +56,16 @@ pub fn decode_packet_with_options(buf: &[u8], include_lap_grid: bool) -> Option<
 
     if hdr.packet_id == PACKET_ID_SWOFTY_TRACK {
         return parse_swofty_track(buf).map(|t| DecodedPacket::SwoftyTrack(hdr, t));
+    }
+
+    if hdr.packet_id == PACKET_ID_FINAL_CLASSIFICATION {
+        let slots = match hdr.packet_format {
+            2025 => v2025::MAX_CARS_2025,
+            2026 => v2026::MAX_CARS_2026,
+            _ => return None,
+        };
+        return parse_final_classification(buf, player_idx, slots)
+            .map(|row| DecodedPacket::FinalClassification(hdr, row));
     }
 
     match hdr.packet_format {
@@ -118,6 +130,44 @@ pub fn decode_packet_with_options(buf: &[u8], include_lap_grid: bool) -> Option<
         },
         _ => None,
     }
+}
+
+/// EA format 2025: 1042 bytes, 2026: 1134 bytes. Each entry is a packed 46-byte
+/// record indexed by vehicle slot, not finishing position. Read only the player's result.
+fn parse_final_classification(
+    buf: &[u8],
+    player_idx: usize,
+    slots: usize,
+) -> Option<FinalClassificationSnapshot> {
+    const ROW: usize = 46;
+    let num_cars = read_u8(buf, HEADER_SIZE)?;
+    if buf.len() < HEADER_SIZE + 1 + slots * ROW
+        || player_idx >= slots
+        || num_cars == 0
+        || usize::from(num_cars) > slots
+    {
+        return None;
+    }
+    let base = HEADER_SIZE + 1 + player_idx * ROW;
+    let row = &buf[base..base + ROW];
+    let total_race_time_s = f64::from_le_bytes(row[11..19].try_into().ok()?);
+    if row[0] == 0 || row[0] > num_cars || !total_race_time_s.is_finite() {
+        return None;
+    }
+    Some(FinalClassificationSnapshot {
+        num_cars,
+        position: row[0],
+        num_laps: row[1],
+        grid_position: row[2],
+        points: row[3],
+        num_pit_stops: row[4],
+        result_status: row[5],
+        result_reason: row[6],
+        best_lap_time_ms: read_u32(row, 7)?,
+        total_race_time_s,
+        penalties_s: row[19],
+        num_penalties: row[20],
+    })
 }
 
 /// Fast 1-byte peek of `(session_uid, player_current_lap_num)` on a raw `PacketLapData` datagram

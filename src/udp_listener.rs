@@ -58,6 +58,12 @@ fn run_udp_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
                 guard.bump_ui_version();
                 last_ui_bump = Instant::now();
             }
+            // Also runs on an idle socket. Packet 8 is sent only once, so SEND
+            // must still lead to a debrief if that datagram was dropped.
+            if let Some(snapshot) = guard.tracker.take_pending_session_end() {
+                drop(guard);
+                persist_session(&state, snapshot);
+            }
         }
 
         // Rebind if port changed or socket isn't bound yet.
@@ -163,24 +169,7 @@ fn run_udp_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
                             }
                         }
 
-                        let ended_session_task = if guard.config.race_memory_enabled
-                            && guard.config.race_memory_auto_capture
-                        {
-                            trigger.ended_session.map(|snap| {
-                                let session_turns =
-                                    crate::radio_service::collect_recent_hot_turns(&guard);
-                                (
-                                    guard.config.effective_export_dir(&guard.data_dir),
-                                    guard.config.effective_persona_id().to_string(),
-                                    snap,
-                                    session_turns,
-                                    guard.config.engineer_language == "en",
-                                )
-                            })
-                        } else {
-                            None
-                        };
-
+                        let ended_session_task = trigger.ended_session;
                         let immediate = trigger.export_summary
                             || trigger.export_hotlap
                             || trigger.completed_lap.is_some()
@@ -205,20 +194,8 @@ fn run_udp_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
 
                     // Perform disk I/O outside `AppState` lock to avoid blocking HTTP/UI threads.
                     let export_result = prepared_export.map(write_prepared_export);
-                    if let Some((export_root, persona_id, snap, session_turns, is_en)) =
-                        ended_session_task
-                    {
-                        let _ = crate::memory::append_session_summary(
-                            &export_root,
-                            &persona_id,
-                            &snap,
-                            is_en,
-                        );
-                        crate::radio_service::trigger_post_session_profile_reflection(
-                            &state,
-                            snap,
-                            session_turns,
-                        );
+                    if let Some(snapshot) = ended_session_task {
+                        persist_session(&state, snapshot);
                     }
 
                     if export_result.is_some()
@@ -285,4 +262,33 @@ fn run_udp_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
             }
         }
     }
+    let pending = state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .tracker
+        .flush_pending_session_end();
+    if let Some(snapshot) = pending {
+        persist_session(&state, snapshot);
+    }
+}
+
+fn persist_session(state: &Arc<Mutex<AppState>>, snapshot: crate::memory::SessionMemorySnapshot) {
+    let (export_root, persona_id, turns, is_en) = {
+        let guard = state.lock().unwrap_or_else(|e| e.into_inner());
+        if !guard.config.race_memory_enabled || !guard.config.race_memory_auto_capture {
+            return;
+        }
+        (
+            guard.config.effective_export_dir(&guard.data_dir),
+            guard.config.effective_persona_id().to_string(),
+            crate::radio_service::collect_recent_hot_turns(&guard),
+            guard.config.engineer_language == "en",
+        )
+    };
+    if let Err(err) =
+        crate::memory::append_session_summary(&export_root, &persona_id, &snapshot, is_en)
+    {
+        eprintln!("Unable to save session memory: {err}");
+    }
+    crate::radio_service::trigger_post_session_profile_reflection(state, snapshot, turns);
 }

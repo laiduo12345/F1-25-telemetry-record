@@ -104,6 +104,7 @@ pub fn parse_session(buf: &[u8]) -> Option<SessionSnapshot> {
         pit_speed_limit_kph: read_u8(buf, base + 13)?,
         game_paused: read_u8(buf, base + 14)? != 0,
         is_spectating: read_u8(buf, base + 15)? != 0,
+        network_game: read_u8(buf, base + 125) == Some(1),
         safety_car_status_id,
         forecast_accuracy_id,
         weather_forecast,
@@ -255,13 +256,24 @@ pub fn parse_participants(buf: &[u8]) -> Option<ParticipantsPacket> {
         };
         let my_team = read_u8(buf, base + 4)? != 0;
         let race_number = read_u8(buf, base + 5)?;
-        let name = read_cstr(&buf[base + 7..base + 39]);
+        let telemetry_public = read_u8(buf, base + 39)? == 1;
+        let show_online_names = read_u8(buf, base + 40)? == 1;
+        // A network human may temporarily be AI-controlled. Only use a hidden name for
+        // an actual AI driver, never a network player's gamertag, even during takeover.
+        let ai_driver = ai_controlled && read_u8(buf, base + 1)? != u8::MAX;
+        let name = if show_online_names || ai_driver {
+            read_cstr(&buf[base + 7..base + 39])
+        } else {
+            String::new()
+        };
         participants.push(GridParticipantSnapshot {
             car_index: idx as u8,
             ai_controlled,
             team_id,
             my_team,
             race_number,
+            telemetry_public,
+            show_online_names,
             name,
         });
     }
