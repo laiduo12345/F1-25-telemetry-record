@@ -258,6 +258,9 @@ fn run_ptt_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
     let mut holding = false;
     let mut hold_started = Instant::now();
     let mut active_binding: Option<PttBinding> = None;
+    // A held key at startup, after capture, or at the 30s cutoff is not a new press.
+    let mut armed = false;
+    let mut dispatch: Option<JoinHandle<()>> = None;
 
     while !stop.load(Ordering::Relaxed) {
         let (mode, raw_binding, capturing_bind, cache_dir, is_zh) = {
@@ -271,22 +274,22 @@ fn run_ptt_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
             )
         };
 
-        if mode != VoiceTriggerMode::PushToTalk || capturing_bind {
+        let parsed = PttBinding::parse(&raw_binding);
+        if mode != VoiceTriggerMode::PushToTalk || capturing_bind || parsed != active_binding {
             if holding {
                 holding = false;
+                // Never leave the microphone running when the binding changes.
+                let _ = stop_mic_capture_wav(&cache_dir);
                 let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
                 guard.radio_hub.mic_listening = false;
                 guard.bump_ui_version();
             }
-            active_binding = None;
-            thread::sleep(Duration::from_millis(150));
-            continue;
-        }
-
-        let parsed = PttBinding::parse(&raw_binding);
-        if parsed != active_binding {
-            holding = false;
             active_binding = parsed;
+            armed = false;
+            if mode != VoiceTriggerMode::PushToTalk || capturing_bind {
+                thread::sleep(Duration::from_millis(150));
+                continue;
+            }
         }
         let Some(ref binding) = active_binding else {
             thread::sleep(Duration::from_millis(150));
@@ -294,7 +297,21 @@ fn run_ptt_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
         };
 
         let pressed = is_binding_pressed(binding);
-        if pressed && !holding {
+        if !pressed {
+            armed = true;
+        }
+        if pressed && !holding && armed {
+            armed = false;
+            // The previous STT worker may still be reading voice_capture.wav.
+            if dispatch.as_ref().is_some_and(|job| !job.is_finished()) {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.radio_hub.last_stt_error = Some(if is_zh {
+                    "上一条语音仍在识别，请松开后重试。".into()
+                } else {
+                    "Transcription in progress. Release and try again.".into()
+                });
+                continue;
+            }
             match start_mic_recording(&cache_dir) {
                 Ok(()) => {
                     holding = true;
@@ -317,6 +334,7 @@ fn run_ptt_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
                     guard.radio_hub.mic_listening = false;
                     guard.radio_hub.last_stt_error = Some(err);
                     guard.bump_ui_version();
+                    drop(guard);
                     thread::sleep(Duration::from_millis(500));
                 }
             }
@@ -340,7 +358,7 @@ fn run_ptt_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
 
             let st = Arc::clone(&state);
             let cdir = cache_dir.clone();
-            let _ = thread::Builder::new()
+            dispatch = thread::Builder::new()
                 .name("f1-ptt-dispatch".to_string())
                 .spawn(move || {
                     if cfg.stt_provider == SttProvider::NativeMultimodalAudio {
@@ -416,10 +434,19 @@ fn run_ptt_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
                             }
                         }
                     }
-                });
+                }).ok();
+            if dispatch.is_none() {
+                let _ = stop_mic_capture_wav(&cache_dir);
+                let mut app = state.lock().unwrap_or_else(|e| e.into_inner());
+                app.radio_hub.last_stt_error = Some("Cannot start speech worker".into());
+            }
         }
 
         thread::sleep(Duration::from_millis(20));
+    }
+    if holding {
+        let cache = state.lock().unwrap_or_else(|e| e.into_inner()).cache_dir.clone();
+        let _ = stop_mic_capture_wav(&cache);
     }
 }
 

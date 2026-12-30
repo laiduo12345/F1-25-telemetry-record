@@ -218,14 +218,20 @@ fn read_http_request(stream: &mut TcpStream) -> Option<ParsedHttpRequest> {
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
             if k.eq_ignore_ascii_case("host") {
-                if host_ok { return None; }
+                if host_ok {
+                    return None;
+                }
                 host_ok = v.trim() == authority;
             } else if k.eq_ignore_ascii_case("origin") {
                 origin_ok &= v.trim() == expected_origin;
             } else if k.eq_ignore_ascii_case("sec-fetch-site") {
                 origin_ok &= matches!(v.trim(), "same-origin" | "none");
             } else if k.eq_ignore_ascii_case("content-type") {
-                is_json = v.split(';').next()?.trim().eq_ignore_ascii_case("application/json");
+                is_json = v
+                    .split(';')
+                    .next()?
+                    .trim()
+                    .eq_ignore_ascii_case("application/json");
             } else if k.eq_ignore_ascii_case("content-length") {
                 content_length = v.trim().parse().unwrap_or(0);
             } else if k.eq_ignore_ascii_case("transfer-encoding")
@@ -342,16 +348,29 @@ fn handle_connection(mut stream: TcpStream, state: Arc<Mutex<AppState>>, stop: A
         return;
     };
 
-    let standalone = state.lock().unwrap_or_else(|e| e.into_inner()).config.standalone;
+    let standalone = state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .config
+        .standalone;
     if standalone {
         if !req.trusted_local_request {
-            send_json(&mut stream, "403 Forbidden", &json!({"error":"Use the local dashboard or a loopback JSON client"}));
+            send_json(
+                &mut stream,
+                "403 Forbidden",
+                &json!({"error":"Use the local dashboard or a loopback JSON client"}),
+            );
             return;
         }
         use crate::standalone as desk;
         let handled = match (req.method.as_str(), req.path.as_str()) {
             ("GET", "/") => {
-                send_response(&mut stream, "200 OK", "text/html; charset=utf-8", include_bytes!("dashboard.html"));
+                send_response(
+                    &mut stream,
+                    "200 OK",
+                    "text/html; charset=utf-8",
+                    include_bytes!("dashboard.html"),
+                );
                 return;
             }
             ("GET", "/api/v1/settings") => {
@@ -370,14 +389,25 @@ fn handle_connection(mut stream: TcpStream, state: Arc<Mutex<AppState>>, stop: A
                 };
                 Some(Ok(json!({"personas":crate::memory::list_personas(&dir)})))
             }
-            ("POST", "/api/v1/voices") => {
-                Some(crate::voice_io::list_local_tts_voices().map(|voices| json!({"voices":voices})))
-            }
+            ("POST", "/api/v1/voices") => Some(
+                crate::voice_io::list_local_tts_voices().map(|voices| json!({"voices":voices})),
+            ),
             ("POST", "/api/v1/models") => {
-                let cfg = state.lock().unwrap_or_else(|e| e.into_inner()).config.clone();
-                let r = crate::llm_client::verify_llm_api_and_list_models(&cfg.llm_base_url, &cfg.llm_api_key);
+                let cfg = state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .config
+                    .clone();
+                let r = crate::llm_client::verify_llm_api_and_list_models(
+                    &cfg.llm_base_url,
+                    &cfg.llm_api_key,
+                );
                 Some(r.map(|info| json!({"models":info.models})).map_err(|e| {
-                    if cfg.llm_api_key.is_empty() { e } else { e.replace(&cfg.llm_api_key, "***") }
+                    if cfg.llm_api_key.is_empty() {
+                        e
+                    } else {
+                        e.replace(&cfg.llm_api_key, "***")
+                    }
                 }))
             }
             ("POST", "/api/v1/ptt-bind") => Some(desk::bind(&state)),
@@ -390,11 +420,22 @@ fn handle_connection(mut stream: TcpStream, state: Arc<Mutex<AppState>>, stop: A
             }
             // Only these existing routes may run without the addon. No bridge,
             // heartbeat, voice takeover, commands, or outbound queue endpoints.
-            ("GET", "/api/v1/summary" | "/api/v1/hotlap" | "/api/v1/laps"
-                | "/api/v1/events" | "/api/v1/radio/requests" | "/mcp")
+            (
+                "GET",
+                "/api/v1/summary"
+                | "/api/v1/hotlap"
+                | "/api/v1/laps"
+                | "/api/v1/events"
+                | "/api/v1/radio/requests"
+                | "/mcp",
+            )
             | ("POST", "/mcp" | "/api/v1/radio/ask") => None,
             _ => {
-                send_json(&mut stream, "403 Forbidden", &json!({"error":"Unavailable in standalone mode"}));
+                send_json(
+                    &mut stream,
+                    "403 Forbidden",
+                    &json!({"error":"Unavailable in standalone mode"}),
+                );
                 return;
             }
         };
@@ -920,7 +961,11 @@ fn handle_connection(mut stream: TcpStream, state: Arc<Mutex<AppState>>, stop: A
         ("POST", "/api/v1/radio/ask") => {
             let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
             let text = body["text"].as_str().unwrap_or_default().trim().to_string();
-            let source = if standalone { "dashboard" } else { body["source"].as_str().unwrap_or("api") };
+            let source = if standalone {
+                "dashboard"
+            } else {
+                body["source"].as_str().unwrap_or("api")
+            };
             if text.is_empty() {
                 send_json(
                     &mut stream,

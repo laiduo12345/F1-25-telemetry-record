@@ -91,7 +91,10 @@ fn online_flags_hide_names_without_hiding_public_timing() {
             assert_eq!(rival.position, 1);
             assert_eq!(rival.telemetry_public, Some(public == 1));
             assert_eq!(rival.show_online_names, Some(show == 1));
-            assert_eq!(rival.driver_name.as_deref(), (show == 1).then_some("Driver"));
+            assert_eq!(
+                rival.driver_name.as_deref(),
+                (show == 1).then_some("Driver")
+            );
             assert_eq!(rival.last_lap_time_ms, 90_000);
         }
         p[base] = 1; // Temporary AI control doesn't make the gamertag public.
@@ -111,7 +114,12 @@ fn official_result_closes_memory_once_in_either_packet_order() {
                 tracker.ingest(decode_packet(&laps(fmt, 5, lap, 2)).unwrap(), &config);
             }
             if send_first {
-                assert!(tracker.ingest(send(fmt, 5), &config).ended_session.is_none());
+                assert!(
+                    tracker
+                        .ingest(send(fmt, 5), &config)
+                        .ended_session
+                        .is_none()
+                );
                 assert!(tracker.take_pending_session_end().is_none());
             }
             let result = decode_packet(&classification(fmt, 5)).unwrap();
@@ -125,13 +133,31 @@ fn official_result_closes_memory_once_in_either_packet_order() {
             assert_eq!(snap.completed_laps, 5);
             assert_eq!(snap.fastest_valid_lap_ms, Some(83_123));
             assert_eq!(snap.pit_stops, 1);
-            let row = tracker.build_summary(&config, None).final_classification.unwrap();
+            let row = tracker
+                .build_summary(&config, None)
+                .final_classification
+                .unwrap();
             assert_eq!(row.total_race_time_s, 434.875);
             assert_eq!(row.penalties_s, 5);
             assert_eq!(row.points, 12);
-            assert!(tracker.ingest(send(fmt, 5), &config).ended_session.is_none());
-            assert!(tracker.ingest(result.clone(), &config).ended_session.is_none());
-            assert!(tracker.ingest(session(fmt, 6), &config).ended_session.is_none());
+            assert!(
+                tracker
+                    .ingest(send(fmt, 5), &config)
+                    .ended_session
+                    .is_none()
+            );
+            assert!(
+                tracker
+                    .ingest(result.clone(), &config)
+                    .ended_session
+                    .is_none()
+            );
+            assert!(
+                tracker
+                    .ingest(session(fmt, 6), &config)
+                    .ended_session
+                    .is_none()
+            );
 
             // Delayed old-lobby packets must not reset the tracker or leak stale timing.
             tracker.ingest(result, &config);
@@ -154,8 +180,16 @@ fn lost_classification_uses_last_lap_at_uid_change() {
         let p = laps(2025, 5, lap, pos);
         tracker.ingest(decode_packet(&p).unwrap(), &config);
     }
-    assert!(tracker.ingest(send(2025, 5), &config).ended_session.is_none());
-    let snap = tracker.ingest(session(2025, 6), &config).ended_session.unwrap();
+    assert!(
+        tracker
+            .ingest(send(2025, 5), &config)
+            .ended_session
+            .is_none()
+    );
+    let snap = tracker
+        .ingest(session(2025, 6), &config)
+        .ended_session
+        .unwrap();
     assert_eq!(snap.final_position, Some(3));
     assert!(tracker.take_pending_session_end().is_none());
 }

@@ -9,12 +9,12 @@ use crate::config::{AddonConfig, HotlapSelectionMode};
 use crate::protocol::DecodedPacket;
 use crate::protocol::types::{
     CarDamageSnapshot, CarSetupSnapshot, CarStatusSnapshot, CarTelemetrySnapshot, EventSnapshot,
-    FinalClassificationSnapshot, GridCarLapSnapshot, GridCarStatusSnapshot, GridParticipantSnapshot,
-    LapDataSnapshot, MAX_GRID_CARS, MotionExSnapshot, MotionSnapshot, NO_TEAM_ID, SessionSnapshot,
-    TyreSetsPacket, WeatherForecastSample, WheelValues, actual_tyre_compound_name,
-    ers_deploy_mode_name_for_format, forecast_accuracy_name, fuel_mix_name, is_race_session,
-    pit_status_name, result_status_name, safety_car_status_name, session_type_name,
-    session_type_short, track_name, visual_tyre_compound_name, weather_name,
+    FinalClassificationSnapshot, GridCarLapSnapshot, GridCarStatusSnapshot,
+    GridParticipantSnapshot, LapDataSnapshot, MAX_GRID_CARS, MotionExSnapshot, MotionSnapshot,
+    NO_TEAM_ID, SessionSnapshot, TyreSetsPacket, WeatherForecastSample, WheelValues,
+    actual_tyre_compound_name, ers_deploy_mode_name_for_format, forecast_accuracy_name,
+    fuel_mix_name, is_race_session, pit_status_name, result_status_name, safety_car_status_name,
+    session_type_name, session_type_short, track_name, visual_tyre_compound_name, weather_name,
 };
 use crate::tracker::downsample::{LapTraceBuffer, TraceSample, render_trace_csv};
 use crate::tracker::stats::{
@@ -916,7 +916,8 @@ impl TelemetryTracker {
                     self.participant_count = Some(p.num_active_cars);
                 }
                 if self.latest_participants != p.participants {
-                    self.pace.participants(&self.latest_participants, &p.participants);
+                    self.pace
+                        .participants(&self.latest_participants, &p.participants);
                     self.latest_participants = p.participants;
                     // One-time backfill if Participants arrived right after Lap 1's initial LapData.
                     if self.cached_race_position.is_some()
@@ -1321,7 +1322,11 @@ impl TelemetryTracker {
                     }
                 }
 
-                self.pace.grid(&lap_pkt.grid, self.player_car_index, lap.current_lap_invalid);
+                self.pace.grid(
+                    &lap_pkt.grid,
+                    self.player_car_index,
+                    lap.current_lap_invalid,
+                );
 
                 // Compute rival & teammate time deltas strictly ONCE per lap (on start/finish
                 // crossing or first valid grid frame of the session), avoiding 60Hz work.
@@ -2452,7 +2457,8 @@ impl TelemetryTracker {
             && !self.session_summary_flushed
             && let (Some(lap), Some(session)) = (self.latest_lap, self.session.as_ref())
         {
-            self.pace.annotate(&mut grid, self.player_car_index, lap, session);
+            self.pace
+                .annotate(&mut grid, self.player_car_index, lap, session);
         }
         Some(grid)
     }
@@ -2573,8 +2579,12 @@ impl TelemetryTracker {
                         Some(p.name.clone())
                     }
                 }),
-                telemetry_public: part.filter(|p| !p.ai_controlled).map(|p| p.telemetry_public),
-                show_online_names: part.filter(|p| !p.ai_controlled).map(|p| p.show_online_names),
+                telemetry_public: part
+                    .filter(|p| !p.ai_controlled)
+                    .map(|p| p.telemetry_public),
+                show_online_names: part
+                    .filter(|p| !p.ai_controlled)
+                    .map(|p| p.show_online_names),
                 race_number: part.map(|p| p.race_number),
                 is_teammate: teammate_car_idx == Some(car.car_index),
                 delta_seconds: ((signed_ms as f64 / 1000.0) * 1000.0).round() as f32 / 1000.0,

@@ -6,8 +6,8 @@ pub mod v2026;
 use header::{HEADER_SIZE, PacketHeader, read_u8, read_u32};
 use types::{
     CarDamageSnapshot, CarSetupSnapshot, CarStatusPacket, CarTelemetrySnapshot, EventSnapshot,
-    FinalClassificationSnapshot, LapDataPacket, MotionExSnapshot, MotionSnapshot, ParticipantsPacket,
-    SessionSnapshot, SwoftyTrackSnapshot, TyreSetsPacket,
+    FinalClassificationSnapshot, LapDataPacket, MotionExSnapshot, MotionSnapshot,
+    ParticipantsPacket, SessionSnapshot, SwoftyTrackSnapshot, TyreSetsPacket,
 };
 
 pub const PACKET_ID_MOTION: u8 = 0;

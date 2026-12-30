@@ -5,7 +5,6 @@ use std::process::{Command, ExitCode};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
 use crate::command_bridge::{AiCommandRequest, CarSetupPatch, validate_command};
 use crate::config::{AddonConfig, VoiceTriggerMode};
 use crate::http_server::HttpMcpServer;
@@ -13,8 +12,9 @@ use crate::playback::PlaybackWorker;
 use crate::ptt_input::{PttBinding, PttWorker, capture_next_binding};
 use crate::state::AppState;
 use crate::udp_listener::UdpWorker;
+use serde_json::{Value, json};
 
-pub fn run(args: impl Iterator<Item=String>) -> ExitCode {
+pub fn run(args: impl Iterator<Item = String>) -> ExitCode {
     match launch(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -28,11 +28,13 @@ fn default_dir() -> PathBuf {
     if let Some(base) = std::env::var_os("LOCALAPPDATA") {
         return PathBuf::from(base).join("F1Engineer");
     }
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
         .join(".local/share/f1-engineer")
 }
 
-fn launch(mut args: impl Iterator<Item=String>) -> Result<(), String> {
+fn launch(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let mut root = default_dir();
     let mut browser = true;
     let mut stdio = false;
@@ -66,7 +68,11 @@ fn launch(mut args: impl Iterator<Item=String>) -> Result<(), String> {
     if !path.exists() {
         cfg.save(&root)?;
     }
-    println!("F1 Engineer | Standalone / UDP only\nData: {}\nUDP: 127.0.0.1:{}", root.display(), cfg.udp_port);
+    println!(
+        "F1 Engineer | Standalone / UDP only\nData: {}\nUDP: 127.0.0.1:{}",
+        root.display(),
+        cfg.udp_port
+    );
     let state = Arc::new(Mutex::new(AppState::new(root, cache, cfg)));
     let server = HttpMcpServer::start(state.clone());
     let start = Instant::now();
@@ -113,7 +119,9 @@ fn launch(mut args: impl Iterator<Item=String>) -> Result<(), String> {
             return Ok(());
         }
     }
-    loop { std::thread::park(); }
+    loop {
+        std::thread::park();
+    }
 }
 
 fn constrain(cfg: &mut AddonConfig) {
@@ -126,14 +134,19 @@ fn constrain(cfg: &mut AddonConfig) {
     cfg.agy_skip_permissions = false;
     cfg.voice_trigger_mode = VoiceTriggerMode::PushToTalk;
     // A second local dashboard (e.g. SimHub) may listen on another UDP port.
-    if !cfg.udp_forward_addr.parse::<std::net::SocketAddrV4>().is_ok_and(|a|
-        a.ip().is_loopback() && a.port() != 0 && a.port() != cfg.udp_port) {
+    if !cfg
+        .udp_forward_addr
+        .parse::<std::net::SocketAddrV4>()
+        .is_ok_and(|a| a.ip().is_loopback() && a.port() != 0 && a.port() != cfg.udp_port)
+    {
         cfg.udp_forward_addr.clear();
     }
 }
 
 pub(crate) fn suggest(app: &mut AppState, patch: Option<&CarSetupPatch>) {
-    let Some(patch) = patch.filter(|p| p.has_any_field()) else { return };
+    let Some(patch) = patch.filter(|p| p.has_any_field()) else {
+        return;
+    };
     let req = AiCommandRequest {
         schema_version: 1,
         command_id: None,
@@ -152,12 +165,18 @@ pub(crate) fn suggest(app: &mut AppState, patch: Option<&CarSetupPatch>) {
 pub(crate) fn health(app: &AppState) -> Value {
     let cfg = &app.config;
     let tracker = &app.tracker;
-    let live = tracker.latest_telemetry.map(|t| json!({
-        "speed_kph": t.speed_kph, "throttle": t.throttle, "brake": t.brake, "gear": t.gear,
-        "steer": t.steer, "engine_rpm": t.engine_rpm, "drs": t.drs
-    }));
-    let setup = app.suggested_setup.as_ref().filter(|(uid,_)| *uid == tracker.session_uid)
-        .map(|(_,s)| s.clone()).unwrap_or_else(|| json!({}));
+    let live = tracker.latest_telemetry.map(|t| {
+        json!({
+            "speed_kph": t.speed_kph, "throttle": t.throttle, "brake": t.brake, "gear": t.gear,
+            "steer": t.steer, "engine_rpm": t.engine_rpm, "drs": t.drs
+        })
+    });
+    let setup = app
+        .suggested_setup
+        .as_ref()
+        .filter(|(uid, _)| *uid == tracker.session_uid)
+        .map(|(_, s)| s.clone())
+        .unwrap_or_else(|| json!({}));
     json!({
         "status": "ok", "standalone": true, "version": env!("CARGO_PKG_VERSION"),
         "udp_port": app.udp_bound_port, "udp_error": app.udp_error, "mcp_port": app.mcp_bound_port,
@@ -185,48 +204,103 @@ fn merge(cfg: &AddonConfig, patch: &Value) -> Result<AddonConfig, String> {
     for (key, value) in updates {
         match key.as_str() {
             "llm_api_key" | "stt_api_key" | "tts_api_key"
-                if value.as_str().is_some_and(|s| s.trim().is_empty()) => continue,
-            "udp_port" | "sampling_mode" | "recent_laps_window" | "hotlap_selection"
-            | "save_per_lap_csv" | "engineer_mode" | "engineer_language" | "engineer_style"
-            | "engineer_custom_style_prompt" | "voice_ptt_binding" | "cli_provider"
-            | "agy_model" | "agy_effort" | "persona_cards_enabled" | "active_persona_id"
-            | "llm_base_url" | "llm_api_key" | "llm_model" | "stt_provider" | "stt_base_url"
-            | "stt_api_key" | "stt_model" | "tts_provider" | "tts_rate" | "tts_volume_pct"
-            | "tts_local_voice" | "tts_base_url" | "tts_api_key" | "tts_model" | "tts_voice"
-            | "race_memory_enabled" | "race_memory_auto_capture" | "race_memory_auto_profile_reflection"
-            | "auto_strategy_enabled" | "auto_strategy_lap_interval" | "auto_strategy_on_safety_car"
-            | "auto_strategy_on_red_flag" | "auto_strategy_on_damage" | "auto_strategy_damage_threshold_pct"
-            | "auto_strategy_damage_debounce_s" | "auto_strategy_on_final_laps"
-            | "auto_strategy_final_laps_count" | "auto_strategy_on_weather" | "auto_strategy_weather_lead_min"
-            | "auto_strategy_on_pre_race" | "auto_strategy_on_pit_window" => {}
+                if value.as_str().is_some_and(|s| s.trim().is_empty()) =>
+            {
+                continue;
+            }
+            "udp_port"
+            | "sampling_mode"
+            | "recent_laps_window"
+            | "hotlap_selection"
+            | "save_per_lap_csv"
+            | "engineer_mode"
+            | "engineer_language"
+            | "engineer_style"
+            | "engineer_custom_style_prompt"
+            | "voice_ptt_binding"
+            | "cli_provider"
+            | "agy_model"
+            | "agy_effort"
+            | "persona_cards_enabled"
+            | "active_persona_id"
+            | "llm_base_url"
+            | "llm_api_key"
+            | "llm_model"
+            | "stt_provider"
+            | "stt_base_url"
+            | "stt_api_key"
+            | "stt_model"
+            | "tts_provider"
+            | "tts_rate"
+            | "tts_volume_pct"
+            | "tts_local_voice"
+            | "tts_base_url"
+            | "tts_api_key"
+            | "tts_model"
+            | "tts_voice"
+            | "race_memory_enabled"
+            | "race_memory_auto_capture"
+            | "race_memory_auto_profile_reflection"
+            | "auto_strategy_enabled"
+            | "auto_strategy_lap_interval"
+            | "auto_strategy_on_safety_car"
+            | "auto_strategy_on_red_flag"
+            | "auto_strategy_on_damage"
+            | "auto_strategy_damage_threshold_pct"
+            | "auto_strategy_damage_debounce_s"
+            | "auto_strategy_on_final_laps"
+            | "auto_strategy_final_laps_count"
+            | "auto_strategy_on_weather"
+            | "auto_strategy_weather_lead_min"
+            | "auto_strategy_on_pre_race"
+            | "auto_strategy_on_pit_window" => {}
             _ => return Err(format!("Unknown or locked setting: {key}")),
         }
         values[key.as_str()] = value.clone();
     }
-    let mut next: AddonConfig = serde_json::from_value(values)
-        .map_err(|_| "Invalid setting type or value".to_string())?;
+    let mut next: AddonConfig =
+        serde_json::from_value(values).map_err(|_| "Invalid setting type or value".to_string())?;
     if next.cli_provider != cfg.cli_provider {
         next.agy_cli_path = next.cli_provider.default_executable().into();
-        if !updates.contains_key("agy_model") { next.agy_model.clear(); }
+        if !updates.contains_key("agy_model") {
+            next.agy_model.clear();
+        }
     }
     constrain(&mut next);
     if !next.voice_ptt_binding.is_empty() && PttBinding::parse(&next.voice_ptt_binding).is_none() {
         return Err("Invalid binding. Use the capture button.".into());
     }
     for (provider, old, new, key) in [
-        ("llm", &cfg.llm_base_url, &next.llm_base_url, &mut next.llm_api_key),
-        ("stt", &cfg.stt_base_url, &next.stt_base_url, &mut next.stt_api_key),
-        ("tts", &cfg.tts_base_url, &next.tts_base_url, &mut next.tts_api_key),
+        (
+            "llm",
+            &cfg.llm_base_url,
+            &next.llm_base_url,
+            &mut next.llm_api_key,
+        ),
+        (
+            "stt",
+            &cfg.stt_base_url,
+            &next.stt_base_url,
+            &mut next.stt_api_key,
+        ),
+        (
+            "tts",
+            &cfg.tts_base_url,
+            &next.tts_base_url,
+            &mut next.tts_api_key,
+        ),
     ] {
         if old != new {
             let field = format!("{provider}_api_key");
-            if !patch[&field].as_str().is_some_and(|v| !v.trim().is_empty()) { key.clear(); }
+            if !patch[&field].as_str().is_some_and(|v| !v.trim().is_empty()) {
+                key.clear();
+            }
         }
     }
     Ok(next)
 }
 
-pub(crate) fn update(app: &mut AppState, patch: &Value) -> Result<Value,String> {
+pub(crate) fn update(app: &mut AppState, patch: &Value) -> Result<Value, String> {
     let next = merge(&app.config, patch)?;
     next.save(&app.data_dir)?;
     if app.config.tts_provider != next.tts_provider {
@@ -236,7 +310,7 @@ pub(crate) fn update(app: &mut AppState, patch: &Value) -> Result<Value,String> 
     Ok(settings(&app.config))
 }
 
-pub(crate) fn bind(state: &Arc<Mutex<AppState>>) -> Result<Value,String> {
+pub(crate) fn bind(state: &Arc<Mutex<AppState>>) -> Result<Value, String> {
     {
         let mut app = state.lock().unwrap_or_else(|e| e.into_inner());
         if app.radio_hub.mic_listening || app.radio_hub.ptt_bind_capturing {

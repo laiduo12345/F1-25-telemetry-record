@@ -1,5 +1,5 @@
 'use strict';
-// Build with cargo build --release --bin f1-engineer. Requires playwright and its Chromium.
+// Build with cargo build --release --bin f1-engineer. Requires Playwright with installed Chromium or CHROME_PATH.
 // All requests use the real local server. The UDP fixture creates two cars, no game needed.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -159,7 +159,7 @@ async function main() {
     proc = spawn(binary,['--no-browser','--data-dir',folder], { stdio:['pipe','inherit','inherit'] });
     await once(proc,'spawn');
     await waitForServer(url, udp, proc);
-    browser = await chromium.launch({ headless:true });
+    browser = await chromium.launch({ headless:true, executablePath:process.env.CHROME_PATH || undefined });
     await exercise(browser,url,udp);
     console.log('Dashboard UI, isolated configuration, radio, race telemetry and pit scenarios passed.');
   } finally {

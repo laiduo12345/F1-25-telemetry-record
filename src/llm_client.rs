@@ -256,7 +256,11 @@ fn post_chat_completion(
             .map_err(|e| (None, format!("LLM response was not JSON: {e}"))),
         Err(ureq::Error::Status(code, resp)) => {
             let text = resp.into_string().unwrap_or_default();
-            let detail = if api_key.is_empty() { text } else { text.replace(api_key, "***") };
+            let detail = if api_key.is_empty() {
+                text
+            } else {
+                text.replace(api_key, "***")
+            };
             Err((Some(code), format!("LLM HTTP {code}: {detail}")))
         }
         Err(ureq::Error::Transport(t)) => Err((None, format!("LLM HTTP request failed: {t}"))),

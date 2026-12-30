@@ -35,7 +35,11 @@ impl UdpWorker {
 }
 
 fn run_udp_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
-    let standalone = state.lock().unwrap_or_else(|e| e.into_inner()).config.standalone;
+    let standalone = state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .config
+        .standalone;
     let bind_ip = if standalone { "127.0.0.1" } else { "0.0.0.0" };
     let mut active_port: Option<u16> = None;
     let mut socket: Option<UdpSocket> = None;
@@ -54,7 +58,8 @@ fn run_udp_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
             let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
             desired_port = guard.config.udp_port;
             forward_addr = guard.config.udp_forward_addr.clone();
-            if !standalone && guard.config.watch_command_file
+            if !standalone
+                && guard.config.watch_command_file
                 && let Ok(true) = poll_pending_command_file(&mut guard)
             {
                 guard.bump_ui_version();

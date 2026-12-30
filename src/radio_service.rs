@@ -30,8 +30,9 @@ fn reply_wav(
         let mut app = state.lock().unwrap_or_else(|e| e.into_inner());
         app.radio_hub.last_audio_error = match &result {
             Err(e) => Some(e.clone()),
-            Ok(None) if cfg.tts_provider != crate::config::TtsProvider::TextOnly =>
-                Some("No speech output. Check the TTS provider and voice.".into()),
+            Ok(None) if cfg.tts_provider != crate::config::TtsProvider::TextOnly => {
+                Some("No speech output. Check the TTS provider and voice.".into())
+            }
             _ => None,
         };
     }
@@ -632,7 +633,10 @@ pub fn submit_radio_question(
                                 "manual"
                             };
                             let linked_cmd_id = if cfg.standalone {
-                                crate::standalone::suggest(&mut guard, reply.car_setup_patch.as_ref());
+                                crate::standalone::suggest(
+                                    &mut guard,
+                                    reply.car_setup_patch.as_ref(),
+                                );
                                 None
                             } else if reply.car_setup_patch.is_some()
                                 || reply.pit_strategy_patch.is_some()
@@ -902,9 +906,9 @@ pub fn submit_radio_audio_question(
                             "manual"
                         };
                         let linked_cmd_id = if cfg.standalone {
-                                crate::standalone::suggest(&mut guard, reply.car_setup_patch.as_ref());
-                                None
-                            } else if reply.car_setup_patch.is_some()
+                            crate::standalone::suggest(&mut guard, reply.car_setup_patch.as_ref());
+                            None
+                        } else if reply.car_setup_patch.is_some()
                             || reply.pit_strategy_patch.is_some()
                         {
                             let cmd_req = AiCommandRequest {
@@ -1041,9 +1045,10 @@ pub fn submit_external_radio_reply(
 
     let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
     let allow_mfd_setting = guard.config.auto_strategy_allow_mfd_actions;
-    let mfd_blocked = cfg.standalone || guard
-        .radio_hub
-        .is_auto_strategy_mfd_blocked(request_id, allow_mfd_setting)
+    let mfd_blocked = cfg.standalone
+        || guard
+            .radio_hub
+            .is_auto_strategy_mfd_blocked(request_id, allow_mfd_setting)
         || (request_id.is_none()
             && !allow_mfd_setting
             && guard
