@@ -1044,6 +1044,41 @@ fn handle_resource_read(
     }
 }
 
+/// Connect stdio clients to an already-running companion. Never fall back to
+/// the offline file command channel or proxy arbitrary tool calls to a DLL host.
+pub(crate) fn standalone_stdio(port: u16) -> Result<(), String> {
+    let base = format!("http://127.0.0.1:{port}");
+    let mut out = std::io::stdout().lock();
+    for line in std::io::stdin().lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
+        let Some(id) = msg.get("id") else { continue };
+        let method = msg["method"].as_str().unwrap_or_default();
+        let allowed = match method {
+            "ping" | "initialize" | "tools/list" | "resources/list" => true,
+            "resources/read" => msg["params"]["uri"] != "f1://commands/status",
+            "tools/call" => permitted(&msg["params"]),
+            _ => false,
+        };
+        let running = allowed && ureq::get(&format!("{base}/api/v1/health"))
+            .timeout(Duration::from_secs(2)).call().ok()
+            .and_then(|response| response.into_json::<Value>().ok())
+            .is_some_and(|health| health["standalone"] == true);
+        let response = if running {
+            post_mcp_http(&base, &line).ok().flatten()
+                .and_then(|body| serde_json::from_str::<Value>(&body).ok())
+        } else { None };
+        let response = response.unwrap_or_else(|| json!({
+            "jsonrpc":"2.0","id":id,
+            "error":{"code":-32000,"message":if allowed {
+                "Start f1-engineer before using the stdio bridge"
+            } else { "Unsupported standalone operation" }}
+        }));
+        writeln!(out, "{response}").and_then(|()| out.flush()).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Run as a standalone stdio MCP server (`f1-ai-engineer-helper --mcp --api-url ... --export-dir ...`).
 /// Proxies requests to the live Swofty plugin HTTP `/mcp` endpoint, falling back to reading exported
 /// files directly from `export_dir` if Swofty Launcher is not currently running.

@@ -19,6 +19,25 @@ use crate::state::AppState;
 use crate::tracker::AutoStrategyTrigger;
 use crate::voice_io::synthesize_radio_wav;
 
+fn reply_wav(
+    state: &Arc<Mutex<AppState>>,
+    cfg: &crate::config::AddonConfig,
+    cache: &std::path::Path,
+    text: &str,
+) -> Option<Vec<u8>> {
+    let result = synthesize_radio_wav(cfg, cache, text);
+    if cfg.standalone {
+        let mut app = state.lock().unwrap_or_else(|e| e.into_inner());
+        app.radio_hub.last_audio_error = match &result {
+            Err(e) => Some(e.clone()),
+            Ok(None) if cfg.tts_provider != crate::config::TtsProvider::TextOnly =>
+                Some("No speech output. Check the TTS provider and voice.".into()),
+            _ => None,
+        };
+    }
+    result.ok().flatten()
+}
+
 pub fn collect_recent_hot_turns(guard: &AppState) -> Vec<HotRadioTurn> {
     guard
         .radio_hub
@@ -586,9 +605,7 @@ pub fn submit_radio_question(
                     Some(&memory_ctx),
                 ) {
                     Ok(reply) => {
-                        let audio_wav = synthesize_radio_wav(&cfg, &cache_dir, &reply.radio_reply)
-                            .ok()
-                            .flatten();
+                        let audio_wav = reply_wav(&st, &cfg, &cache_dir, &reply.radio_reply);
 
                         let mut extra_cmds = if allow_mfd {
                             reply.run_game_commands
@@ -850,9 +867,7 @@ pub fn submit_radio_audio_question(
                 Some(&memory_ctx),
             ) {
                 Ok(reply) => {
-                    let audio_wav = synthesize_radio_wav(&cfg, &cache_dir, &reply.radio_reply)
-                        .ok()
-                        .flatten();
+                    let audio_wav = reply_wav(&st, &cfg, &cache_dir, &reply.radio_reply);
 
                     let mut extra_cmds = if allow_mfd {
                         reply.run_game_commands
@@ -1022,9 +1037,7 @@ pub fn submit_external_radio_reply(
         )
     };
 
-    let audio_wav = synthesize_radio_wav(&cfg, &cache_dir, &radio_reply)
-        .ok()
-        .flatten();
+    let audio_wav = reply_wav(state, &cfg, &cache_dir, &radio_reply);
 
     let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
     let allow_mfd_setting = guard.config.auto_strategy_allow_mfd_actions;

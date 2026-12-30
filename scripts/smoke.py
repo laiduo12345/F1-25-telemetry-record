@@ -186,6 +186,14 @@ def exercise(client, udp_port, mock, root):
     client.rpc("tools/call", {"name": "race_memory",
                               "arguments": {"action": "note", "note_text": "blocked"}},
                blocked=True)
+    lines = [dict(jsonrpc="2.0", id=1, method="tools/list"),
+             dict(jsonrpc="2.0", id=2, method="tools/call", params={"name":"execute_mfd_command"})]
+    result = subprocess.run([str(EXE), "--mcp", "--data-dir", str(root)],
+                            input="".join(json.dumps(line) + "\n" for line in lines),
+                            encoding="utf-8", capture_output=True, check=True, timeout=10)
+    allowed, rejected = map(json.loads, result.stdout.splitlines())
+    check({t["name"] for t in allowed["result"]["tools"]} == TOOLS and "error" in rejected,
+          "Stdio did not enforce the same restrictions as HTTP")
     print("Dashboard, settings redaction, origin checks and MCP restrictions passed.")
 
     for fmt in (2025, 2026):

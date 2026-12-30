@@ -18,26 +18,40 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Use stable Rust
         run: rustup default stable
       - uses: Swatinem/rust-cache@v2
+      - name: Check Rust formatting
+        if: runner.os == 'Linux'
+        run: |
+          cargo fmt --all
+          git diff -- '*.rs' > "$RUNNER_TEMP/fmt.patch"
+          if test -s "$RUNNER_TEMP/fmt.patch"; then
+            echo '::warning::Formatting suggestions follow in unified diff format'
+            sed 's/^/rustfmt |/' "$RUNNER_TEMP/fmt.patch"
+          fi
+          git restore -- '*.rs'
       - run: cargo test --locked --no-fail-fast
       - name: Build standalone player companion
-        if: hashFiles('src/bin/f1-engineer.rs') != ''
         run: cargo build --release --locked --bin f1-engineer
       - name: Simulate multiplayer sessions against the release executable
-        if: hashFiles('scripts/smoke.py') != ''
         run: python scripts/smoke.py
+      - name: Exercise dashboard in Chromium
+        if: runner.os == 'Linux'
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.56.1
+          npx playwright install chromium --only-shell
+          node scripts/dashboard-test.cjs
       - name: Package Windows executable
-        if: runner.os == 'Windows' && hashFiles('target/release/f1-engineer.exe') != ''
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist
           Copy-Item target/release/f1-engineer.exe, README.md, LICENSE dist/
           (Get-FileHash dist/f1-engineer.exe -Algorithm SHA256).Hash | Out-File dist/SHA256.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows' && hashFiles('dist/f1-engineer.exe') != ''
+        if: runner.os == 'Windows'
         with:
           name: F1-Engineer-Windows-x64
           path: dist/

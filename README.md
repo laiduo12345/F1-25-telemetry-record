@@ -1,211 +1,82 @@
-<p align="center">
-  <img src="docs/images/hero-banner.jpg" alt="F1 25 AI Engineer Telemetry Hero Banner" width="100%" />
-</p>
+# F1 Engineer · 独立版
 
-<h1 align="center">F1 25 AI Engineer Telemetry</h1>
+[![Standalone](https://github.com/laiduo12345/F1-25-telemetry-record/actions/workflows/standalone.yml/badge.svg)](https://github.com/laiduo12345/F1-25-telemetry-record/actions/workflows/standalone.yml)
 
-<p align="center">
-  <b>English</b> &nbsp;|&nbsp; <a href="README_ZH.md">简体中文</a>
-</p>
+面向 F1 25 原版游戏的桌面比赛工程师，支持 2025 和 2026 两种 UDP 格式。游戏发出遥测，独立程序在本机生成仪表盘、策略建议和语音。**所有驾驶、调校和进站操作均由玩家在游戏内手动完成。**
 
-<p align="center">
-  <a href="https://github.com/TAsteroid/F1-25-telemetry-record/releases/latest">
-    <img src="https://img.shields.io/github/v/release/TAsteroid/F1-25-telemetry-record?style=flat-square&color=FF8000&label=Release" alt="Latest Release" />
-  </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/github/license/TAsteroid/F1-25-telemetry-record?style=flat-square&color=2b3137" alt="MIT License" />
-  </a>
-  <img src="https://img.shields.io/badge/F1%2025-2025%20%26%202026%20Pack-e10600?style=flat-square" alt="F1 25 & 2026 Season Pack" />
-  <img src="https://img.shields.io/badge/Swofty%20Launcher-%3E%3D1.10.86-FF8000?style=flat-square" alt="Swofty Launcher" />
-  <img src="https://img.shields.io/badge/UI-Auto%20EN%20%2F%20ZH-3b82f6?style=flat-square" alt="Auto Bilingual UI" />
-  <img src="https://img.shields.io/badge/Built%20with-Rust%20%2B%20C%2B%2B23-dea584?style=flat-square" alt="Rust + C++23" />
-  <img src="https://img.shields.io/badge/MCP-10%20Tools%20%2B%205%20Resources-00b894?style=flat-square" alt="MCP Server" />
-</p>
+基于 [TAsteroid/F1-25-telemetry-record](https://github.com/TAsteroid/F1-25-telemetry-record) v0.6.2。独立版只需一个可执行文件，无须安装 Swofty、游戏 DLL 或浏览器插件。保留了原项目的离线插件源码，旧版安装方法见 [中文](README_ADDON_ZH.md) / [English](README_ADDON.md)，仅适用于单机离线环境。
 
-<p align="center">
-  A native <b>Swofty Launcher</b> addon that turns F1 25's 60Hz UDP telemetry into structured AI-ready data, pairs it with a built-in <b>MCP Server, Multi-CLI / API Race Engineer, Live Setup Diffs, Persona Cards & Living Race Memory</b>, and delivers 24 kHz voice team radio plus full race-lifecycle coaching and live MFD execution directly inside the game.
-</p>
+## Windows 快速开始
 
-> [!IMPORTANT]
-> **Single-Player Offline Only**: This addon bundles a native C++ game plugin (`native/ai_engineer_radio.dll`) for in-game team radio and live MFD execution. Enable it only in a **single-player offline Profile** in Swofty Launcher, and switch back to your stock Profile before playing online. It never patches `F1_25.exe` and never modifies save files.
+1. 打开 [独立版构建记录](https://github.com/laiduo12345/F1-25-telemetry-record/actions/workflows/standalone.yml)，进入最近成功的 main 构建，在 Artifacts 下载 **F1-Engineer-Windows-x64**。GitHub 可能要求登录。解压后运行 `f1-engineer.exe`，保留控制台窗口。程序使用系统默认浏览器打开 [127.0.0.1:20779](http://127.0.0.1:20779/)。
+2. 通过 Steam 或 EA app 启动原版 F1 25，保留官方反作弊。不要加载离线插件、DLL 或 Mod 配置。打开游戏的「设置 → 遥测设置」，按下表配置。
+3. 在仪表盘切换「实时」和「圈速分析」。无须 API Key 即可记录圈速、查看轮胎和车损、分析前后车、导出文件。进入赛道后检查 UDP 指示灯、车速和当前圈数。首个完整计时圈结束后可查看轨迹。
+4. 要启用 AI，打开「设置」，选择后端、填入模型和密钥并保存。可先用文字提问。语音使用 Windows 默认输入输出设备，点击「绑定按键」后按方向盘、手柄或键盘上的空闲键。长按录音，松开发送。默认不绑定按键。
+5. 结束时在控制台输入 `quit` 并回车。关闭网页不会停止采集或按键监听。
 
----
+| F1 25 游戏内选项 | 建议设置 |
+| --- | --- |
+| UDP Telemetry | On |
+| UDP Broadcast Mode | Off |
+| UDP IP Address | 127.0.0.1 |
+| UDP Port | 20777 |
+| UDP Send Rate | 60 Hz |
+| UDP Format | 2025 或 2026 |
+| Your Telemetry / Show Online IDs | 可保持 Restricted / Off，自己驾驶的车辆数据仍可用 |
 
-## Visual Overview (`v0.6.1`)
+本项目使用 [EA 公布的 UDP 数据结构](https://forums.ea.com/blog/f1-games-game-info-hub-en/ea-sports%E2%84%A2-f1%C2%AE25-2026-season-pack-udp-specification/12187347)。独立版在游戏进程外运行，无游戏控制通道。项目与 EA 无隶属关系，未经 EA 或具体联赛认证。自动化测试使用合成数据和模拟模型，无法验证官方匹配、硬件兼容性或赛事规则。建议先在允许外部分析的私人房间核对实际表现。
 
-<p align="center">
-  <img src="docs/images/feature-showcase-en.jpg" alt="F1 25 AI Engineer Telemetry v0.6.1 Feature Showcase" width="100%" />
-</p>
+## 能做什么
 
----
+- **比赛策略**　复用赛前、进站窗口、雨量变化、安全车、红旗、碰撞损伤、周期汇报和冲刺阶段的触发条件。启用 AI 后在本机耳机中播报。原版工程师可能与助手同时说话，可在游戏音频菜单中自行调节。
+- **对手节奏**　显示前后各两车与队友的时间差、胎龄和进站情况。相同圈号配对，至少三个可比圈样本后给出中位速度差。正数表示自己更快。只在同圈、追近趋势稳定且剩余赛程足够时估算追上需要的圈数。追上不等于能超车。
+- **进站推演**　选取对手，输入预计新胎收益、错开进站圈数和进站损失。比较提前或延后进站的理论时间差。安全车期间请单独设置损失时间。该计算不预测交通、对手决策或安全车出现概率。
+- **多人复盘**　不把受限的燃油、ERS、磨损当成对手的真实零值。按共享设定隐藏玩家名。以最终成绩包（ID 8）为准，在线比赛结束后短暂等待延迟的成绩，若丢包则回退到最后可用的圈数据。
+- **设置建议**　模型返回的调校数值会经过校验，在仪表盘与当前值并排对比。有效建议只在内存中显示，游戏里手动调整后可核对。独立版拒绝来自命令文件、HTTP、MCP、文本模型或音频模型的游戏执行请求。
 
-## Architecture & Data Flow
+## AI、语音和数据
 
-```mermaid
-flowchart LR
-  subgraph Game["F1 25 / 2026 Season Pack"]
-    UDP["60Hz UDP Telemetry<br/>(Port 20777)"]
-    DLL["Native C++ Plugin<br/>(ai_engineer_radio.dll)<br/>Talk Key · MFD · Radio Queue · Gain · Mute"]
-  end
+| 模式 | 用法 |
+| --- | --- |
+| API / API + MCP | 支持 OpenAI 兼容的 Chat Completions。填写形如 `https://api.deepseek.com/v1` 的基础地址和该服务可用的模型 ID。模型列表接口不可用时可手填。 |
+| CLI + MCP | 先安装并登录 Codex、Claude Code、Gemini CLI 或 Antigravity，再将下方 MCP 地址注册到所用 CLI。遵循各 CLI 的本地权限设置。 |
+| MCP | 由外部客户端读取问题并通过 `reply_to_radio` 回复。没有客户端时只记录并等待。 |
 
-  subgraph Addon["Swofty Addon (Rust Helper · Auto EN/ZH UI)"]
-    PIPE["Telemetry Pipeline<br/>summary.json & hotlap.csv<br/>8 Auto-Strategy Triggers"]
-    MEM["Persona Cards & Living Memory<br/>(.md Personas · Memory Bank · BM25)"]
-    HUB["Radio Hub & Command Bridge<br/>Live Setup Diffs · MFD vs. Garage Guardrails"]
-    MCP["Built-in MCP Server<br/>(HTTP :20779 + --mcp Stdio)<br/>10 Tools · 5 Resources"]
-    VOICE["Voice Engine<br/>WinMM Mic · STT / Multimodal<br/>24 kHz SAPI / OneCore / Cloud TTS"]
-  end
+默认使用 Windows 语音识别和 SAPI / OneCore 合成。请安装所需系统语言的语音组件。也可分别配置兼容的云端 STT、TTS，或设置本地 Whisper CLI。多模态直传需启用支持 WAV 输入的 API 模型。语音可切换为纯文本。助手仅使用独立按键和系统扬声器，不接管游戏原生 Talk、MFD 或电台静音。
 
-  subgraph AI["AI Race Engineer Backends"]
-    CLI["CLI Agents<br/>Antigravity · Claude Code<br/>Codex · Gemini CLI"]
-    API["OpenAI / DeepSeek API<br/>(Text · Native Audio · Tool Calling)"]
-  end
+默认数据目录为 Windows 的 `%LOCALAPPDATA%\F1Engineer` 或 Linux 的 `~/.local/share/f1-engineer`。更换目录可使用 `--data-dir DIR`，仅启动服务可使用 `--no-browser`。
 
-  UDP --> PIPE
-  DLL <--> HUB
-  PIPE --> HUB
-  PIPE --> MEM
-  MEM <--> HUB
-  MEM <--> MCP
-  HUB <--> VOICE
-  HUB <--> MCP
-  MCP <--> CLI
-  HUB <--> CLI
-  HUB <--> API
+| 文件或目录 | 用途 |
+| --- | --- |
+| `config.json` | 本地配置，API 密钥以明文保存。切换服务地址时重新输入该服务密钥。请勿上传配置或整个数据目录。 |
+| `cache/` | 麦克风录音等临时文件，可包含最近一次语音。 |
+| `exports/latest/` | 当前摘要 `summary.json` 和选定的 `hotlap.csv`。 |
+| `exports/sessions/` | 分场次记录。每圈 CSV 默认关闭，可在设置中开启。 |
+| `exports/personas/<id>/persona.md` | 可选 Markdown 工程师人格卡，最多使用 8000 字符。 |
+| `exports/personas/<id>/memory/` | 车手档案、赛道笔记、周末记录。可分别关闭记忆、自动采集和赛后档案更新。 |
+
+启用云端服务后，相关服务可能收到提问、遥测摘要、圈速采样、记忆片段或语音。自动提醒和赛后总结也可能调用模型并计费。仅使用可信的服务和本机客户端。HTTP 与 UDP 都绑定回环地址，HTTP 无本机用户鉴权，请勿转发到公网。
+
+## 开发与接入
+
+默认 Streamable HTTP 地址为 `http://127.0.0.1:20779/mcp`。stdio 客户端可以在桌面程序运行后另启 `f1-engineer.exe --mcp`，自定义数据目录时两边使用相同的 `--data-dir`。本地工具包括 `get_telemetry_summary`、`get_hotlap_csv`、`list_recorded_laps`、`get_radio_requests`、`reply_to_radio` 和 `race_memory`（index/search/read）。本机 MCP 可以发送回复、显示建议，不能操作车辆。助手自身仍可依配置记录比赛与更新记忆。
+
+使用稳定版 Rust 2024 和 Windows C++ 构建工具或 Linux 开发环境，从仓库根目录执行以下命令。
+
+```sh
+cargo test --locked
+cargo build --release --locked --bin f1-engineer
+python scripts/smoke.py
 ```
 
----
+构建结果在 `target/release/`。也可运行 `cargo run --release --locked`。原 helper 保留 `--standalone` 入口。Linux 可用来接收同机遥测和运行测试，外部播放需要 `aplay` 和兼容的 TTS，方向盘 PTT 和 Windows 本机语音只支持 Windows。浏览器集成测试使用 Node.js、Playwright 和 Chromium，见 [构建流程](.github/workflows/standalone.yml)。
 
-## Core Features
+**排障**　如果看不到数据，请确认游戏与程序在同一台机器，未开启广播，UDP 端口未被其他软件占用。需要 SimHub 共享时可在关闭程序后编辑 `config.json`，将 `udp_forward_addr` 设置为另一个本机接收端，例如 `127.0.0.1:20778`。不要转发回监听端口。如果 20779 已使用，可修改 `mcp_http_port` 后重启。
 
-### 1. Live Tab Side-by-Side AI Car Setup Diffs (`v0.6.1`)
-- Whenever the AI Engineer proposes car setup changes in conversation, the **Live Tab → Active Car Setup** card renders each field side-by-side as **`Current → Suggested (±delta)`** alongside the engineer's setup notes — no need to scroll back through chat logs.
-- Reads live UDP `PacketCarSetupData` as you drag sliders in F1 25's garage: every matched parameter automatically lights up **`✓ Matched`**, and once all items match, the header status turns green (`All AI Suggestions Matched ✓`). Includes quick **Mark as Applied** and **Dismiss** controls.
+## English quick start
 
-### 2. Full Race-Lifecycle Auto-Strategy — 8 Smart Triggers (`v0.4.0` – `v0.6.1`)
-Active only during Races / Sprints (automatically skips pause, spectator, and finished/DNF states; defaults to voice-only advice with `auto_strategy_allow_mfd_actions = false`):
-1. **Pre-Race Briefing (`v0.6.1`, `auto_strategy_on_pre_race`, on by default)**: Fires strictly once per race — on the first frame of the formation lap when enabled, or on the pre-race strategy / starting grid screen before lights out when formation lap is off; safely locked out on mid-session joins.
-2. **Pre-Pit-Window Reminders (`v0.6.1`, `auto_strategy_on_pit_window`, on by default)**: Tracks the game's ideal pit lap live and alerts **1 lap ahead** for pit evaluation (ignoring `±1`-lap jitter; automatically re-arms after `≥2`-lap strategy shifts or multi-stop stints), plus a single final/recovery reminder at the latest window if you stay out past the ideal lap.
-3. **Weather Change & Rain Forecast Lead Alert (`v0.5.3`)**: 3-tier weather state machine (`Dry` / `LightRain` / `HeavyRain`) triggers on real tyre-crossover shifts (ignoring cloud-only flips) and scans forecasts up to `auto_strategy_weather_lead_min` ahead (default `10 min`, configurable `0..=30`) to warn before rain starts or stops.
-4. **Safety Car / VSC**: Dual-channel deduplication + VSC → Full SC escalation.
-5. **Red Flag**: Free tyre change & front-wing repair reminder.
-6. **Car Damage / PU Fault / Blowout**: **5-second trailing debounce** coalesces multi-part crashes into one fresh briefing; immediate alert on engine blowout/seizure; cancelled on flashback/repair.
-7. **Periodic Interval**: Default every 10 laps (30s quiet window after urgent alerts).
-8. **Final N Laps Push / Defend**: Single closing-stint briefing.
+Download the **F1-Engineer-Windows-x64** artifact from a successful [Standalone run](https://github.com/laiduo12345/F1-25-telemetry-record/actions/workflows/standalone.yml). Unzip and run `f1-engineer.exe`. Launch the stock game with anti-cheat enabled and send UDP 2025 or 2026 to `127.0.0.1:20777` at 60 Hz with broadcast off. Choose **EN** in the local dashboard, configure the AI backend, save, test audio and bind an unused push-to-talk button. No AI credentials are required to record telemetry. Type `quit` in the console to exit.
 
-### 3. Engineer Persona Cards, Post-Race Cooldown Radio & Living Memory Bank (`v0.6.0` – `v0.6.1`)
-- **Engineer Persona Card Manager (`.md`, up to 8,000 chars)**:
-  - Opt-in `persona_cards_enabled` switch (off by default to preserve the classic reply style + single-box prompt workflow, whose custom prompt limit has also been expanded from 600 to **8,000 characters**).
-  - Import, switch, hot-reload, edit in your external editor, open dedicated memory folders, and safely delete cards to the Windows Recycle Bin (`SHFileOperationW`). Warm CLI sessions automatically hash-deduplicate persona updates to avoid redundant token usage.
-- **Post-Session Cooldown-Lap Voice Review & Living AI Memory Bank (`v0.6.1`)**:
-  - Automatically tracks grid-to-finish position deltas (e.g., `P12 → P4 (+8)`). After any valid session (`≥1 lap`), a single pass delivers **1–2 sentences of in-character cooldown-lap radio commentary** (praising / debriefing / encouraging based on positions gained or lost) AND **consolidates/deduplicates `driver_profile.md`** across 3 sections (driving habits, setup/strategy preferences, and key memories/promises).
-  - Dual-zone markers (`AI_MEMORY_BANK_START/END`) permanently preserve hand-written driver notes while keeping the compact memory bank in hot context from the very first radio call.
-- **Isolated Local Markdown Race Memory & BM25 Recall (Pure Rust, Zero Extra Dependencies)**:
-  - Per-persona Markdown directories (`driver_profile.md`, `tracks/<track>.md`, `weekends/<date>_<track>.md`) editable directly in Notepad, VS Code, or Obsidian, with zero-LLM 10–15 line session summaries on session end/transition.
-  - **On-Demand Bilingual BM25 Recall & Profile Updates**: Exposed via the 10th MCP tool **`race_memory`** (now including `update_profile`, plus `f1://memory/index` resource) and OpenAI Function Calling in API mode (up to 2 tool rounds, with automatic silent fallback for gateways that do not support `tools`).
+The companion provides advice via your default audio device and dashboard. Apply changes manually. Never load the separate offline addon in official multiplayer. This project is unaffiliated with EA. Check your league rules before using live advice. Keys are stored in plaintext in the local configuration. Cloud services can receive telemetry, prompts, memory and audio according to your selections.
 
-### 4. Auto-Follow Bilingual UI & Custom Addon Icon (`v0.6.0` – `v0.6.1`)
-- Automatically follows **Swofty Launcher's language setting**: switches all 5 tabs (`Live`, `Laps & Hotlap`, `Radio & AI`, `AI Commands`, `Settings`), status banners, toast notifications, and sidebar summaries between **Simplified Chinese** and **English** in real time without restarting the launcher, complete with a custom `256×256` addon icon (`icon.png`).
-
-### 5. 24 kHz Voice Team Radio, Gain Control & Anti-Collision Queue (`v0.5.2` / `v0.5.4` / `v0.6.0`)
-- **24 kHz Local SAPI TTS (`v0.6.0`)**: Upgraded Windows SAPI synthesis from 16 kHz to **`24 kHz` 16-bit mono PCM**, aligning natively with `NaturalVoiceSAPIAdapter` (Edge / Azure natural voices) with zero resampling loss.
-- **Independent Radio Volume / Gain (`v0.5.4`)**: Adjust **Radio Voice Volume (Gain)** from **`20%` to `400%`** in Settings (live on the very next AI line, no restart required). Passes native soft-clipping gain (`rd::Message::gain`) on Swofty Core v2 and uses `tanh` PCM soft-clipping fallback on Core v1.
-- **Anti-Collision Radio Queue + Preempted Retry (`v0.5.2`)**: Tracks stock engineer audio duration (`speech.line` / `speech.line.timed` / `speech.line.end`), waits for stock chatter plus a **450ms cooldown**, and automatically **retries up to 2x** if an urgent game call preempts/drops AI audio mid-sentence.
-- **Optional 1-Click Stock Engineer Mute (`v0.5.2`)**: Toggle **Mute Stock Race Engineer Radio (F1 25)** in Settings or Swofty native options (`speech::mute`, hot-syncs in ~4s without restart, auto-restores on unload).
-- **Native Talk-Key & MFD Quick-Ask**: Hold F1 25's native Talk key to speak in Chinese or English (stock voice commands stay active), or trigger `AI SETUP DIAG` / `AI PIT & WEATHER` / `AI PACE & ERS` from the in-game `AI ENGINEER` MFD page. Includes a dedicated WinMM `waveIn*` mic thread and 1-click **Test Mic & STT (3s)** diagnostic.
-
-### 6. Multi-CLI Agents, API Backends & Native Multimodal Audio (`v0.5.0`)
-| Mode | Supported Backends | Key Capabilities |
-| :--- | :--- | :--- |
-| **CLI Agent** | **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex (`codex`)**, **Gemini CLI (`gemini`)** | Auto-detect binary & fetch models, **1-click Auto-Register MCP & Permissions** (non-destructive merge), silent background runs with live session resume (`--resume` / `codex exec resume`), and post-race handoff command. |
-| **API Mode** | **DeepSeek / OpenAI-Compatible APIs** (Gemini, GPT-4o, Qwen, etc.) | **Verify API & Fetch Models** dropdown; supports **Native Multimodal Audio Passthrough** (sends silence-filtered `16kHz` WAV via `input_audio` to skip STT latency) and automatic `race_memory` function calling. |
-| **MCP Only** | Any MCP Client (IDE, Desktop, Custom) | Exposes **10 MCP Tools**, **5 Resources**, and SSE event stream (`GET /api/v1/events`) over Streamable HTTP (`127.0.0.1:20779/mcp`) or `--mcp` Stdio. |
-| **Both** | CLI / API + External MCP | Run automated voice radio alongside external MCP tooling simultaneously. |
-
-### 7. Live MFD / Pit-Stop Execution vs. Manual Garage Setup (`v0.5.1`)
-AI commands are strictly separated so the engineer never falsely claims it edited garage-only car setup sliders in-game:
-
-| Category in `AI Commands` | Execution Behavior | Examples |
-| :--- | :--- | :--- |
-| **LIVE MFD / PIT STOP** | Auto-executed in-game on the main thread / pit queue | Brake bias, on/off-throttle differential, fuel mix, next pit tyre compound (`Wet`/`Inter`/`Soft`/`Medium`/`Hard`), pit front wing (`up`/`down`/`balance`), next pit tyre pressures, `Box this lap`, strategy confirm/keep |
-| **GARAGE SETUP** | Manual adjustment in F1 25 Car Setup screen (live side-by-side diffs in `Live` tab + explicit reminder above `Mark as Applied`) | Front/rear wings, suspension, ARBs, ride height, camber/toe, brake pressure, engine braking, ballast, fuel load |
-| **DRIVER WHEEL / ADVISORY** | Driver recommendation only | ERS deployment mode and tactical driving advice |
-
-- **Non-Race Filtering**: Automatically filters race-only `wing:*` pit commands in Practice, Qualifying, and Time Trial to eliminate `voice:'wing:up' -> not active` noise, merges duplicate MFD diffs, and highlights failed/inactive execution logs.
-
-### 8. Dual-Protocol 60Hz Telemetry Pipeline (`summary.json` & `hotlap.csv`)
-- **Full Compatibility**: Seamlessly parses **F1 25 (`2025` format, 22 cars)**, **2026 Season Pack (`2026` format, 24 cars, quantized `int16` G-forces)**, and Swofty custom track names.
-- **Complete Coverage & Lean Storage**: Weather forecast, live top-level `live_tyres` & dynamic hot `pressure_psi`, `tyre_sets` (`PacketTyreSetsData`), complete 46B `PacketCarDamageData` & all 6 PU components (`MGU-H`/`ES`/`CE`/`ICE`/`MGU-K`/`TC`), per-lap `fuel_used_kg` & ERS balance, on-demand **P-2..P+2 rival & teammate deltas**, flashback trimming, and configurable sampling (`5 Hz` default / `10 Hz` / `Every 12 m` / `Every 15 m`). Since `v0.6.1`, archiving raw per-lap CSV files (`save_per_lap_csv`) defaults to **off** to save disk space without affecting AI hotlap/recent-5-lap summaries, MCP lap queries, or race memory (re-enable anytime in Settings for offline plotting).
-
----
-
-## Quick Start (Windows + Swofty Launcher)
-
-1. **Install the Addon**
-   - Download `tasteroid.ai-engineer-telemetry.swoftyaddon` from the [Latest Release](https://github.com/TAsteroid/F1-25-telemetry-record/releases/latest).
-   - Open **Swofty Launcher → Addons**, install the file, and enable it in a **single-player offline Profile**.
-   - Open **AI Engineer** in the left sidebar (the UI automatically matches Swofty Launcher's language) and confirm `LISTENING :20777` and `MCP :20779`.
-
-2. **Enable F1 25 UDP Telemetry & Speech Recognition**
-   - In F1 25 → `Settings → Telemetry Settings`:
-     - `UDP Telemetry`: **On** | `UDP Broadcast Mode`: **Off**
-     - `UDP IP Address`: `127.0.0.1` | `UDP Port`: `20777`
-     - `UDP Send Rate`: `60Hz` | `UDP Format`: `2025` (or `2026`)
-   - Enable in-game **Speech Recognition** to allow Talk-key voice takeover.
-
-3. **Configure AI Mode, Personas, Memory & Radio**
-   - Open **AI Engineer → Settings**:
-     - Pick your export directory (**Choose Folder…**) and mode (**CLI Agent** / **DeepSeek & OpenAI API** / **MCP Only** / **Both**).
-     - **CLI Mode**: Click **Detect CLI & Fetch Models**, then **Auto-Register MCP & Permissions**.
-     - **API Mode**: Enter Base URL & API Key, click **Verify API & Fetch Models**, and optionally enable **Native Multimodal Audio Passthrough**.
-     - **Personas & Memory**: Enable **Persona Cards** (`.md`) and **Race Memory** for custom engineer personalities, post-race cooldown radio reviews, living `driver_profile.md` consolidation, and BM25 recall.
-     - **Voice & Radio**: Select STT/TTS (24 kHz SAPI/OneCore or Cloud), tune **Radio Voice Volume (20%–400%)**, and optionally enable **Mute Stock Race Engineer Radio (F1 25)**.
-
-4. **Test Before Hitting the Track**
-   - Go to **Radio & AI** and click **Test Mic & STT (3s)** or send a text radio prompt to verify responses immediately without launching F1 25.
-
----
-
-## MCP Server & Developer Docs
-
-The built-in zero-dependency MCP server exposes **10 Tools** (`get_telemetry_summary`, `get_hotlap_csv`, `list_recorded_laps`, `select_hotlap`, `propose_setup_change`, `execute_mfd_command`, `get_command_status`, `get_radio_requests`, `reply_to_radio`, `race_memory`), **5 Resources** (including `f1://memory/index`), and an SSE stream (`GET /api/v1/events`).
-
-- **Streamable HTTP**: `http://127.0.0.1:20779/mcp`
-- **Stdio**: `f1-ai-engineer-helper --mcp` (see auto-generated `mcp_config.example.json` in your export directory)
-- **AI Bridge & MCP Protocol Spec**: [`docs/ai-bridge-protocol.md`](docs/ai-bridge-protocol.md)
-- **Custom CLI Agent Adapter Guide** *(AI-ready spec — hand it to any coding agent to add support for another CLI)*: [`docs/cli-adapter-guide.md`](docs/cli-adapter-guide.md)
-
----
-
-## Build & Package from Source
-
-```bash
-# Run all unit and end-to-end integration tests
-cargo test
-
-# Cross-compile Windows (.exe + native DLL) & Linux binaries and package .swoftyaddon
-./scripts/package.sh
-```
-
-The packaged addon is written to `dist/tasteroid.ai-engineer-telemetry.swoftyaddon`.
-
----
-
-## Recent Release Highlights
-
-| Version | Highlights |
-| :--- | :--- |
-| **[v0.6.1](https://github.com/TAsteroid/F1-25-telemetry-record/releases/tag/v0.6.1)** | Side-by-side live `Current → Suggested (±delta)` AI car setup diffs with auto `✓ Matched` indicators in `Live` tab, Pre-Race Briefing & Pre-Pit-Window reminders (8 auto-strategy triggers), Post-Session Cooldown-Lap radio commentary & living `driver_profile.md` memory bank consolidation (with `AI_MEMORY_BANK` isolation & `race_memory.update_profile`), custom `icon.png`, and `save_per_lap_csv` off by default. |
-| **[v0.6.0](https://github.com/TAsteroid/F1-25-telemetry-record/releases/tag/v0.6.0)** | Auto-follow bilingual UI (EN/ZH), Engineer Persona Cards (`.md`, up to 8,000 chars), per-persona local Markdown Race Memory with zero-LLM summaries & bilingual BM25 recall (`race_memory` MCP tool + API function calling), and 24 kHz SAPI TTS. |
-| **[v0.5.4](https://github.com/TAsteroid/F1-25-telemetry-record/releases/tag/v0.5.4)** | Adjustable in-game AI radio volume / gain (`20%`–`400%`) with soft-clipping and instant live effect. |
-| **[v0.5.3](https://github.com/TAsteroid/F1-25-telemetry-record/releases/tag/v0.5.3)** | Weather change & rain/dry forecast lead-time auto-strategy trigger (`AutoStrategyTrigger::WeatherChange`) + `docs/cli-adapter-guide.md`. |
-| **[v0.5.2](https://github.com/TAsteroid/F1-25-telemetry-record/releases/tag/v0.5.2)** | AI radio anti-collision queue (450ms cooldown + up to 2x preempted retry) & optional 1-click Stock Race Engineer Mute (~4s live hot-sync). |
-| **[v0.5.1](https://github.com/TAsteroid/F1-25-telemetry-record/releases/tag/v0.5.1)** | Clear Live MFD vs. Manual Garage Setup boundaries, non-race `wing:*` filtering, deduplicated 3-group `AI Commands` UI & alert highlights. |
-| **[v0.5.0](https://github.com/TAsteroid/F1-25-telemetry-record/releases/tag/v0.5.0)** | Multi-CLI Agents (Antigravity / Claude Code / Codex / Gemini CLI), 1-click Auto-Register MCP & Permissions, Native Multimodal Audio Passthrough. |
-| **[v0.4.0 – v0.4.5](https://github.com/TAsteroid/F1-25-telemetry-record/releases/tag/v0.4.5)** | Dedicated WinMM `waveIn*` mic worker & `Test Mic & STT (3s)`, silent `whisper-cli.exe`, conditional Settings UI, SAPI/OneCore TTS voices, 5s damage debounce, `live_tyres` & `tyre_sets`, auto race-strategy briefings. |
-
----
-
-## License
-
-Released under the [MIT License](LICENSE).
+[MIT License](LICENSE)

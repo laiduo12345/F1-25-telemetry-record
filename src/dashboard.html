@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="same-origin">
+<link rel="icon" href="data:,">
 <title>Pit Wall · F1 25</title>
 <style>
 :root{color-scheme:dark;--bg:#101214;--panel:#1a1d21;--line:#31353b;--text:#f4f6f8;--sub:#a6b0b9;--lime:#cdff54;--aqua:#66e1d3;--red:#ff907f;--mono:ui-monospace,Consolas,monospace}
@@ -48,7 +49,8 @@ small,.sub,.empty{font-size:13px;color:var(--sub)}
 .card{padding:20px;border-radius:13px;border:1px solid var(--line);background:var(--panel);min-width:0}
 .card>.bar:first-child,.section{margin-bottom:16px}
 .cols{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(345px,1fr);gap:16px;align-items:start}
-.stack{display:grid;gap:16px;min-width:0}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.stack>*{min-width:0}
 #hero{overflow:hidden;position:relative;padding:6px 1px}
 #hero.wait{background:linear-gradient(115deg,#23292c,#1a2020);border-radius:13px;border:1px solid #373f3c;padding:24px}
 #hero.wait:before{content:"";position:absolute;inset:-1px -68px -1px auto;width:32%;transform:skew(-28deg);background:repeating-linear-gradient(90deg,#ccff540e 0 14px,transparent 14px 26px);pointer-events:none}
@@ -81,6 +83,13 @@ progress.warn{accent-color:var(--red)}
 #quick button,#lang,#bind,#test,#settingsLink{font-size:12px;padding:6px 9px}
 details{margin-top:8px}
 summary{cursor:pointer}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:12px}
+#pit>.bar{margin-bottom:0}
+#pit p{margin-top:8px}
+#pitResult:empty,#pitInfo:empty{display:none}
+#pit details{margin-top:0}
+#pitResult .tiles{grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}
+#rivals p{margin-top:10px}
 #setup summary{margin-top:14px;color:var(--aqua)}
 #suggestion:not(:empty){margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
@@ -90,6 +99,7 @@ footer{padding-top:5px;color:var(--sub);font-size:12px}
 #fields{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 #fields .card{display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:13px}
 #fields h2,#fields .wide,#fields p{grid-column:1/-1}
+#fields .discover{font-size:12px;justify-self:start;padding:7px 10px}
 label{font-size:13px;color:var(--sub);display:grid;gap:6px;align-content:end;min-width:0}
 label input,label select,label textarea{color:var(--text)}
 label:has(input[type=checkbox]){display:flex;align-items:center;color:var(--text);cursor:pointer}
@@ -133,6 +143,28 @@ input[type=checkbox]{accent-color:var(--lime);width:17px;height:17px;margin:0}
       <div class="stack">
         <section class="card" id="tyres"></section>
         <section class="card" id="rivals"></section>
+        <section class="card stack" id="pit">
+          <div class="bar"><h2 data-i="进站策略推演|Pit strategy lab"></h2><small data-i="手动估算|What-if only"></small></div>
+          <div class="pair">
+            <label><span data-i="目标车手|Rival"></span><select id="pitCar"></select></label>
+            <label><span data-i="场景|Track conditions"></span><select id="pitMode">
+              <option value="green" data-i="正常比赛|Green flag"></option>
+              <option value="sc" data-i="安全车|Safety car"></option>
+              <option value="vsc" data-i="虚拟安全车|Virtual safety car"></option>
+            </select></label>
+          </div>
+          <div id="pitInfo" class="sub"></div>
+          <div class="pair">
+            <label><span data-i="新胎优势（秒 / 圈，可为负）|Fresh tyre gain (s/lap, signed)"></span><input id="pitGain" step="any" type="number"></label>
+            <label><span data-i="两车进站相隔圈数|Laps between stops"></span><input id="pitOffset" min="1" step="1" type="number"></label>
+            <label id="lossLabel"><span data-i="本场景净进站损失（秒）|Net stop loss here (s)"></span><input id="pitLoss" min="0" step="any" type="number"></label>
+          </div>
+          <div id="pitResult"></div>
+          <details><summary class="sub" data-i="计算方式与局限|Assumptions and limits"></summary>
+            <p class="sub" data-i="两车各停一次，进站损失相等，基础速度相同。先停时，你的领先量增加「新胎优势 × 间隔圈数」，晚停时则减去这部分。请把出站暖胎计入平均新胎优势。|Each driver stops once with equal net losses and baseline pace. Stopping first adds fresh tyre gain × offset to your lead. Stopping later subtracts it. Include warm-up in the average gain."></p>
+            <p class="sub" data-i="净损失包括进出维修区和停车用时，扣除正常过弯用时。假设领跑者保持原速且不停站，当前差距加净损失得到现在进站后的参考差距。未模拟车流、套圈、车阵压缩、旗况变化或出站名次。|Net loss includes pit entry, service and exit minus normal track time. Adding it to the current leader gap assumes the leader stays out at the same pace. No traffic, lapping, bunching, flag transitions or rejoin position is modelled."></p>
+          </details>
+        </section>
         <section class="card" id="setup">
           <div id="setupSummary"></div><div id="suggestion"></div>
           <details><summary data-i="完整调校|Full setup"></summary><div id="setupDetail"></div></details>
@@ -236,7 +268,7 @@ function renderHealth(){
   $('link').textContent=!online?tr('服务离线|Offline'):h.udp_error?tr('端口错误|Port error'):active?'UDP · '+port:lastPacket?tr('数据暂停|Stale data'):tr('等待数据|Waiting');
   $('link').className=(!online||h.udp_error)?'err':active?'ok':'';
   $('mic').hidden=!(online&&h.mic_listening);
-  $('audioError').textContent=h.last_stt_error||'';
+  $('audioError').textContent=[h.last_stt_error,h.last_audio_error].filter(Boolean).join(' · ');
   const s=summary.session,f=summary.final_classification;
   const waiting=!s||!online||h.udp_error;
   $('hero').className=waiting?'wait':'';
@@ -259,6 +291,7 @@ function renderHealth(){
 }
 function renderLive(){
   renderHealth();
+  calcPit();
   const s=summary.session||{},p=summary.race_position||{},t=summary.live_tyres||{},e=summary.fuel_and_ers||{},live=health?.live||{},w=s.pit_stop_window;
   const hot=summary.hotlap_csv_info,final=summary.final_classification,pos=final?.position||p.current_position;
   const metrics=[
@@ -281,12 +314,14 @@ function renderLive(){
   if(p.current_position)rivals.push({player:true,position:p.current_position,visual_tyre_compound:t.visual_compound,tyres_age_laps:t.age_laps,num_pit_stops:p.num_pit_stops});
   rivals.sort((a,b)=>a.position-b.position);
   render('rivals',heading('前后车与队友|Race order',final?tr('冲线前快照|Last live snapshot'):p.current_position?tr('距领跑者|Leader gap')+' '+fixed(p.delta_to_leader_s,3,'s'):'')+
-    (!rivals.length?empty('暂无排名数据|No positions yet'):table(['位置|Pos','车手|Driver','间隔|Gap','轮胎|Tyre','胎龄|Age','进站|Stops'],rivals.map(r=>{
+    (!rivals.length?empty('暂无排名数据|No positions yet'):table(['位置|Pos','车手|Driver','间隔|Gap','速度差|Pace Δ','追近 / 圈|Catch / laps','轮胎|Tyre','胎龄|Age','进站|Stops'],rivals.map(r=>{
       const name=r.player?tr('自己|You'):(r.show_online_names!==false&&r.driver_name)||(r.race_number?'#'+r.race_number:tr('车手 |Car ')+(r.car_index+1));
       const restricted=r.telemetry_public===false?' <small>'+tr('受限|Private')+'</small>':'';
       return row(['P'+esc(r.position),esc(name)+restricted+(r.is_teammate?' · '+tr('队友|Team'):''),
-        r.player?'—':r.laps_delta?signed(r.laps_delta,0)+' L':signed(r.delta_seconds,3),tyre(r.visual_tyre_compound),fixed(r.tyres_age_laps,0),fixed(r.num_pit_stops,0)],r.player?'player':'');
-    }))));
+        r.player?'—':r.laps_delta?signed(r.laps_delta,0)+' L':signed(r.delta_seconds,3),
+        Number.isFinite(r.pace_delta_s_per_lap)?signed(r.pace_delta_s_per_lap,3)+' ('+fixed(r.pace_samples,0)+')':'—',
+        Number.isFinite(r.estimated_laps_to_catch)?fixed(r.estimated_laps_to_catch,1):'—',tyre(r.visual_tyre_compound),fixed(r.tyres_age_laps,0),fixed(r.num_pit_stops,0)],r.player?'player':'');
+    }))+(rivals.length>1?'<p class="sub">'+tr('速度差为每圈快慢（秒），正值表示你更快，括号内为样本圈数。追近圈数假设当前速度差保持不变。|Pace Δ is seconds per lap. Positive means you are faster. Sample laps in parentheses. Catch assumes constant pace difference.')+'</p>':'')));
   const forecast=(s.weather_forecast||[]).filter(x=>x.session_type_id===s.session_type_id&&x.time_offset_min>0).slice(0,4);
   const sky=v=>en?v.weather:['晴','少云','阴','小雨','大雨','暴雨'][v.weather_id]??v.weather;
   render('weather',heading('天气与赛道|Conditions',sky(s))+
@@ -331,6 +366,65 @@ function renderLive(){
     tiles([['刹车压力|Brake pressure',fixed(setup.brake_pressure_pct,0,'%')],['引擎制动|Engine braking',fixed(setup.engine_braking_pct,0,'%')],
       ['配重|Ballast',fixed(setup.ballast,0)],['起始油量|Fuel load',fixed(setup.fuel_load_kg,1,' kg')]]):empty('等待调校数据|Waiting for setup data'));
 }
+// Store each scenario separately. No track-specific tyre gain or pit loss is assumed.
+const pitInputs=['pitGain','pitOffset','pitLoss'];
+let scenarios={}, condition='green', pitUid;
+function calcPit(){
+  const s=summary.session||{},p=summary.race_position||{};
+  const rivals=[...(p.cars_ahead||[]),...(p.cars_behind||[])];
+  const liveMode=({1:'sc',2:'vsc'})[s.safety_car_status_id]||'green';
+  if(pitUid!==s.session_uid){
+    pitUid=s.session_uid;
+    scenarios={};
+    $('pitMode').value=condition=liveMode;
+    for(const id of pitInputs)$(id).value='';
+    $('pitCar').value='';
+  }
+  const previous=$('pitCar').value;
+  const options=rivals.map(r=>{
+    const label=r.show_online_names!==false&&r.driver_name||'#'+(r.race_number||r.car_index+1);
+    return '<option value="'+Number(r.car_index)+'">P'+esc(r.position)+' · '+esc(label)+'</option>';
+  });
+  render('pitCar','<option value="">'+tr('请选择车手|Choose a rival')+'</option>'+options.join(''));
+  if(rivals.some(r=>String(r.car_index)===previous))$('pitCar').value=previous;
+  const r=rivals.find(car=>String(car.car_index)===$('pitCar').value);
+  const active=s.session_type_id>=15&&s.session_type_id<=17&&!summary.final_classification;
+  const [gain,offset,loss]=pitInputs.map(id=>$(id).valueAsNumber);
+  const notes=[],results=[];
+  if(!active)notes.push(tr('请在正赛或冲刺赛中进行估算。|Available during a race or sprint.'));
+  else{
+    if(condition!==liveMode)notes.push(tr('所选场景与当前旗况不同。|Selected conditions differ from the live session.'));
+    if(condition!=='green')notes.push(tr('安全车期间仅供比较。请单独输入此旗况下的数值。|Illustrative only under SC or VSC. Enter separate numbers for these conditions.'));
+    if(!r)notes.push(tr('选择前后车，输入新胎优势与间隔圈数。|Select a rival and enter the fresh tyre gain and offset.'));
+    else if(r.laps_delta!==0)notes.push(tr('两车圈数不同，无法按时间差比较。|Different lap counts. No direct gap comparison.'));
+    else if(!Number.isFinite(r.delta_seconds)||r.delta_seconds===0)notes.push(tr('等待有效的时间差。|Waiting for a non-zero timing gap.'));
+    else{
+      const margin=x=>Math.abs(x)<0.005?tr('持平|Level'):fixed(Math.abs(x),2,' s')+' '+(x>0?tr('领先|ahead'):tr('落后|behind'));
+      results.push(['当前|Current',margin(r.delta_seconds)]);
+      if(!Number.isFinite(gain)||!Number.isInteger(offset)||offset<1)
+        notes.push(tr('请输入新胎优势和正整数圈数。|Enter a gain and a positive whole lap count.'));
+      else if(s.total_laps&&p.current_lap_num+offset>=s.total_laps)
+        notes.push(tr('第二次停车时比赛已结束。|The later stop would reach or exceed race distance.'));
+      else{
+        results.push(['先停 / Undercut|Pit first · undercut',margin(r.delta_seconds+gain*offset)],
+          ['晚停 / Overcut|Pit later · overcut',margin(r.delta_seconds-gain*offset)]);
+      }
+    }
+    if(p.current_position>1&&p.delta_to_leader_s>0&&Number.isFinite(loss)&&loss>=0)
+      results.push(['现在进站后距领跑者|Pit now · gap to leader',fixed(p.delta_to_leader_s+loss,2,' s')]);
+    else notes.push(tr('估算出站差距需要非负进站损失和有效的领跑者时间差。|Rejoin estimate needs a non-negative loss and a valid gap to the leader.'));
+  }
+  $('pitInfo').textContent=notes.join(' ');
+  render('pitResult',results.length?tiles(results):'');
+}
+$('pit').oninput=event=>{
+  if(event.target===$('pitMode')){
+    scenarios[condition]=pitInputs.map(id=>$(id).value);
+    condition=$('pitMode').value;
+    pitInputs.forEach((id,i)=>$(id).value=scenarios[condition]?.[i]??'');
+  }
+  calcPit();
+};
 function renderRadio(){
   const mode=health?.engineer_mode,apiMode=mode==='both'||mode==='deepseek_api';
   const needsKey=apiMode&&health?.llm_key_set===false;
@@ -463,6 +557,31 @@ const groups=[
 ];
 const fieldList=groups.flatMap(group=>group[1]);
 const control=key=>$('f_'+key);
+const discovery={
+  llm_model:['models','验证已保存的 API 并加载模型|Verify saved API & load models'],
+  tts_local_voice:['voices','加载系统音色|Load local voices'],
+  active_persona_id:['personas','加载本地人格卡|Load local personas']
+};
+async function discover(key){
+  const [route,title]=discovery[key],button=$('load_'+key),list=$('list_'+key);
+  button.disabled=true;
+  button.textContent=tr('正在读取…|Loading…');
+  try{
+    const result=await api(route,route==='personas'?undefined:{});
+    const options=(result[route]||[]).map(item=>{
+      const id=typeof item==='string'?item:item.id;
+      const label=typeof item==='string'?'':item.label||item.display_name||'';
+      return '<option value="'+esc(id)+'">'+esc(label)+'</option>';
+    });
+    list.innerHTML=options.join('');
+    if(!options.length)return notify(tr('没有找到可用选项|No options available'));
+    const el=control(key);
+    notify(tr('已加载选项，清空输入框可查看全部。|Loaded options. Clear the input to view all.')+' ('+options.length+')');
+    el.focus();
+    el.select();
+  }catch(e){notify(e.message,true);}
+  finally{button.disabled=false;button.textContent=tr(title);}
+}
 function field([key,label,type,cls='']){
   const id='f_'+key;
   let html;
@@ -472,7 +591,10 @@ function field([key,label,type,cls='']){
   else if(type==='check')html='<input type="checkbox">';
   else html='<input type="'+type+'" autocomplete="new-password" '+(type==='password'?'placeholder="'+tr('留空不更改|Leave blank to keep')+'"':'')+'>';
   html=html.replace(/^<(\w+)/,'<$1 id="'+id+'"');
-  return '<label class="'+cls+'">'+(type==='check'?html+tr(label):tr(label)+html)+'</label>';
+  const discoverable=discovery[key];
+  if(discoverable)html=html.replace('<input ','<input list="list_'+key+'" ');
+  const linked=discoverable?'<datalist id="list_'+key+'"></datalist><button type="button" class="wide discover '+cls+'" id="load_'+key+'">'+tr(discoverable[1])+'</button>':'';
+  return '<label class="'+cls+'">'+(type==='check'?html+tr(label):tr(label)+html)+'</label>'+linked;
 }
 function showFields(){
   const value=k=>control(k).value;
@@ -512,6 +634,7 @@ function loadForm(values){
       el.placeholder=keySet?tr('已设置，留空保留|Saved, blank keeps key'):tr('输入密钥|Enter key');
     }
   }
+  for(const key of Object.keys(discovery))$('load_'+key).onclick=()=>discover(key);
   $('bind').onclick=async()=>{
     const btn=$('bind');
     btn.disabled=true;

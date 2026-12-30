@@ -289,6 +289,7 @@ pub struct RadioHub {
     pub last_heard_text: Option<String>,
     pub last_mic_status: Option<String>,
     pub last_stt_error: Option<String>,
+    pub last_audio_error: Option<String>,
     pub mic_listening: bool,
     /// Early VAD end-of-speech result `(heard_text, handled_directly)` waiting to be delivered to the DLL
     /// via `/api/v1/radio/outbound` so F1 25 closes its 10-second listening window immediately.

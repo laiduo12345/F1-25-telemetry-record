@@ -41,6 +41,7 @@ impl PlaybackWorker {
                     if let Err(error) = play(&wav, volume) {
                         eprintln!("Radio playback failed: {error}");
                         let mut app = state.lock().unwrap_or_else(|e| e.into_inner());
+                        app.radio_hub.last_audio_error = Some(error.clone());
                         app.radio_hub.broadcast_sse(
                             "playback_error",
                             &serde_json::json!({ "error": error }),

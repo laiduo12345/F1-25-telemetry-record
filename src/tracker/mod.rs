@@ -1,4 +1,5 @@
 pub mod downsample;
+mod pace;
 pub mod stats;
 
 use chrono::{DateTime, Utc};
@@ -114,6 +115,15 @@ pub struct RivalGapEntry {
     /// Signed time delta relative to player in seconds (negative = ahead, positive = behind).
     pub delta_seconds: f32,
     pub delta_ms: i64,
+    /// Median rival minus player lap time. Positive means the player is faster.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pace_delta_s_per_lap: Option<f32>,
+    /// Number of matched green-flag laps used by the estimate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pace_samples: Option<u8>,
+    /// Fractional laps until the trailing car catches the leader of this pair.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_laps_to_catch: Option<f32>,
     /// Whole-lap delta relative to player (`target_lap - player_lap`, non-zero indicates lapped car).
     #[serde(default)]
     pub laps_delta: i16,
@@ -496,6 +506,7 @@ pub struct TelemetryTracker {
     last_race_pos_grid_laps: Vec<GridCarLapSnapshot>,
     last_raw_lap_packet: [u8; 1536],
     last_raw_lap_len: usize,
+    pace: pace::Pace,
     latest_grid_status: [GridCarStatusSnapshot; MAX_GRID_CARS],
     latest_grid_status_len: u8,
     grid_status_received: bool,
@@ -574,6 +585,7 @@ impl TelemetryTracker {
             last_race_pos_grid_laps: Vec::new(),
             last_raw_lap_packet: [0u8; 1536],
             last_raw_lap_len: 0,
+            pace: pace::Pace::default(),
             latest_grid_status: [GridCarStatusSnapshot::default(); MAX_GRID_CARS],
             latest_grid_status_len: 0,
             grid_status_received: false,
@@ -885,7 +897,8 @@ impl TelemetryTracker {
         if hdr.packet_format == 2025 || hdr.packet_format == 2026 {
             self.udp_format = hdr.packet_format;
         }
-        if hdr.player_car_index < 24 {
+        if hdr.player_car_index < 24 && self.player_car_index != hdr.player_car_index {
+            self.pace.reset();
             self.player_car_index = hdr.player_car_index;
         }
 
@@ -903,6 +916,7 @@ impl TelemetryTracker {
                     self.participant_count = Some(p.num_active_cars);
                 }
                 if self.latest_participants != p.participants {
+                    self.pace.participants(&self.latest_participants, &p.participants);
                     self.latest_participants = p.participants;
                     // One-time backfill if Participants arrived right after Lap 1's initial LapData.
                     if self.cached_race_position.is_some()
@@ -923,6 +937,7 @@ impl TelemetryTracker {
             }
             DecodedPacket::Event(_, ev) => match ev {
                 EventSnapshot::RedFlag => {
+                    self.pace.reset();
                     if self.can_auto_strategize_red_flag(config)
                         && cooldown_elapsed(
                             self.last_red_flag_trigger_time_s,
@@ -937,6 +952,7 @@ impl TelemetryTracker {
                     safety_car_type,
                     event_type,
                 } => {
+                    self.pace.reset();
                     if event_type == 0 && (safety_car_type == 1 || safety_car_type == 2) {
                         let is_vsc = safety_car_type == 2;
                         self.maybe_fire_safety_car(config, &mut trigger, hdr.session_time, is_vsc);
@@ -946,6 +962,7 @@ impl TelemetryTracker {
                     flashback_frame_identifier,
                     ..
                 } => {
+                    self.pace.reset();
                     self.active_lap.on_flashback();
                     if self
                         .active_lap
@@ -977,6 +994,7 @@ impl TelemetryTracker {
                 }
             },
             DecodedPacket::Session(_, s) => {
+                self.pace.session(self.session.as_ref(), &s);
                 let first_session = self.session.is_none();
                 if first_session && s.network_game {
                     trigger.export_summary = true;
@@ -1225,6 +1243,7 @@ impl TelemetryTracker {
                     }
                     Some(prev_lap) if lap.current_lap_num < prev_lap && lap.current_lap_num > 0 => {
                         // Session restart or flashback across start/finish line.
+                        self.pace.reset();
                         self.trace_buf.reset();
                         self.completed_laps
                             .retain(|l| l.summary.lap_number < lap.current_lap_num);
@@ -1286,6 +1305,7 @@ impl TelemetryTracker {
                             && lap.lap_distance_m >= 0.0
                             && lap.lap_distance_m + 20.0 < pd
                         {
+                            self.pace.reset();
                             self.active_lap.on_flashback();
                             if self
                                 .active_lap
@@ -1300,6 +1320,8 @@ impl TelemetryTracker {
                         }
                     }
                 }
+
+                self.pace.grid(&lap_pkt.grid, self.player_car_index, lap.current_lap_invalid);
 
                 // Compute rival & teammate time deltas strictly ONCE per lap (on start/finish
                 // crossing or first valid grid frame of the session), avoiding 60Hz work.
@@ -2392,6 +2414,7 @@ impl TelemetryTracker {
             && crate::protocol::peek_lap_data_key(raw)
                 .is_some_and(|(uid, _)| self.session_uid.unwrap_or(0) == uid)
         {
+            self.pace.raw_laps(raw, self.udp_format);
             self.last_raw_lap_packet[..raw.len()].copy_from_slice(raw);
             self.last_raw_lap_len = raw.len();
         }
@@ -2417,13 +2440,21 @@ impl TelemetryTracker {
                 self.cached_race_position = self.compute_race_position(lap_pkt.player);
             }
         }
-        self.cached_race_position.clone()
+        self.build_race_position()
     }
 
     /// Return the cached race position, P-2..P+2 rival deltas, and teammate delta
     /// (O(1) read — updated automatically once per lap, and on demand when calling radio/MCP).
     pub fn build_race_position(&self) -> Option<RacePositionExport> {
-        self.cached_race_position.clone()
+        let mut grid = self.cached_race_position.clone()?;
+        if self.final_classification.is_none()
+            && self.pending_session_end_since.is_none()
+            && !self.session_summary_flushed
+            && let (Some(lap), Some(session)) = (self.latest_lap, self.session.as_ref())
+        {
+            self.pace.annotate(&mut grid, self.player_car_index, lap, session);
+        }
+        Some(grid)
     }
 
     /// Compute race position, signed time deltas to the 2 cars ahead (P-1, P-2),
@@ -2548,6 +2579,9 @@ impl TelemetryTracker {
                 is_teammate: teammate_car_idx == Some(car.car_index),
                 delta_seconds: ((signed_ms as f64 / 1000.0) * 1000.0).round() as f32 / 1000.0,
                 delta_ms: signed_ms,
+                pace_delta_s_per_lap: None,
+                pace_samples: None,
+                estimated_laps_to_catch: None,
                 laps_delta: car.current_lap_num as i16 - player.current_lap_num as i16,
                 result_status: result_status_name(car.result_status).to_string(),
                 current_lap_num: car.current_lap_num,

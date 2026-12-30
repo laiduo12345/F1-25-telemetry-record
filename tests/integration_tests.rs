@@ -854,8 +854,11 @@ fn command_bridge_validates_ranges_and_computes_setup_diffs() {
 
 fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16, String) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    // Windows can start a fresh SAPI/PowerShell process for each spoken
+    // reply. A cold runner often takes more than three seconds to do that.
+    let timeout = if cfg!(windows) { 30 } else { 3 };
     stream
-        .set_read_timeout(Some(Duration::from_secs(3)))
+        .set_read_timeout(Some(Duration::from_secs(timeout)))
         .unwrap();
     let payload = body.unwrap_or("");
     let req = format!(

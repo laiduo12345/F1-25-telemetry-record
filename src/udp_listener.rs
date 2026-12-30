@@ -136,7 +136,7 @@ fn run_udp_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
                         };
                         // Store raw lap bytes *after* ingest so a new-session LapData packet
                         // doesn't get wiped by `reset_for_new_session`.
-                        if lap_key.is_some() {
+                        if lap_key.is_some_and(|(uid, _)| Some(uid) == guard.tracker.session_uid) {
                             guard.tracker.store_raw_lap_packet(&buf[..len]);
                         }
                         if include_lap_grid

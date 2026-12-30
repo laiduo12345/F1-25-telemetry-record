@@ -363,6 +363,23 @@ fn handle_connection(mut stream: TcpStream, state: Arc<Mutex<AppState>>, stop: A
                 let mut app = state.lock().unwrap_or_else(|e| e.into_inner());
                 Some(desk::update(&mut app, &body))
             }
+            ("GET", "/api/v1/personas") => {
+                let dir = {
+                    let app = state.lock().unwrap_or_else(|e| e.into_inner());
+                    app.config.effective_export_dir(&app.data_dir)
+                };
+                Some(Ok(json!({"personas":crate::memory::list_personas(&dir)})))
+            }
+            ("POST", "/api/v1/voices") => {
+                Some(crate::voice_io::list_local_tts_voices().map(|voices| json!({"voices":voices})))
+            }
+            ("POST", "/api/v1/models") => {
+                let cfg = state.lock().unwrap_or_else(|e| e.into_inner()).config.clone();
+                let r = crate::llm_client::verify_llm_api_and_list_models(&cfg.llm_base_url, &cfg.llm_api_key);
+                Some(r.map(|info| json!({"models":info.models})).map_err(|e| {
+                    if cfg.llm_api_key.is_empty() { e } else { e.replace(&cfg.llm_api_key, "***") }
+                }))
+            }
             ("POST", "/api/v1/ptt-bind") => Some(desk::bind(&state)),
             ("POST", "/api/v1/test-audio") => {
                 Some(crate::playback::test_audio(&state).map(|_| json!({"ok":true})))

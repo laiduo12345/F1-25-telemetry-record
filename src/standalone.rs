@@ -35,13 +35,15 @@ fn default_dir() -> PathBuf {
 fn launch(mut args: impl Iterator<Item=String>) -> Result<(), String> {
     let mut root = default_dir();
     let mut browser = true;
+    let mut stdio = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--standalone" => {}
             "--no-browser" => browser = false,
+            "--mcp" => stdio = true,
             "--data-dir" => root = PathBuf::from(args.next().ok_or("Missing data directory")?),
             "--help" | "-h" => {
-                println!("f1-engineer [--no-browser] [--data-dir DIR]");
+                println!("f1-engineer [--no-browser | --mcp] [--data-dir DIR]");
                 return Ok(());
             }
             _ => return Err(format!("Unknown option {arg}. Try --help.")),
@@ -56,6 +58,9 @@ fn launch(mut args: impl Iterator<Item=String>) -> Result<(), String> {
     };
     constrain(&mut cfg);
     let port = cfg.mcp_http_port;
+    if stdio {
+        return crate::mcp::standalone_stdio(port);
+    }
     let cache = root.join("cache");
     std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     if !path.exists() {
@@ -159,7 +164,7 @@ pub(crate) fn health(app: &AppState) -> Value {
         "engineer_mode": cfg.engineer_mode.as_str(), "packets_received": tracker.packets_received,
         "last_packet_age_ms": tracker.last_packet_utc.map(|t| (chrono::Utc::now() - t).num_milliseconds().max(0)),
         "completed_laps": tracker.completed_laps.len(), "mic_listening": app.radio_hub.mic_listening,
-        "last_stt_error": app.radio_hub.last_stt_error, "last_export_error": app.last_export_error,
+        "last_audio_error":app.radio_hub.last_audio_error, "last_stt_error": app.radio_hub.last_stt_error, "last_export_error": app.last_export_error,
         "llm_key_set": !cfg.llm_api_key.is_empty(), "stt_key_set": !cfg.stt_api_key.is_empty(),
         "tts_key_set": !cfg.tts_api_key.is_empty(), "live": live, "suggested_setup": setup,
         "export_dir": cfg.effective_export_dir(&app.data_dir)
@@ -224,6 +229,9 @@ fn merge(cfg: &AddonConfig, patch: &Value) -> Result<AddonConfig, String> {
 pub(crate) fn update(app: &mut AppState, patch: &Value) -> Result<Value,String> {
     let next = merge(&app.config, patch)?;
     next.save(&app.data_dir)?;
+    if app.config.tts_provider != next.tts_provider {
+        app.radio_hub.last_audio_error = None;
+    }
     app.config = next;
     Ok(settings(&app.config))
 }
