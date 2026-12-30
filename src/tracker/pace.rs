@@ -300,7 +300,11 @@ mod tests {
     }
 
     fn laps(format: u16, lap: u8, behind_lap: u8) -> Vec<u8> {
-        let cars = if format == 2025 { MAX_CARS_2025 } else { MAX_GRID_CARS };
+        let cars = if format == 2025 {
+            MAX_CARS_2025
+        } else {
+            MAX_GRID_CARS
+        };
         let mut buf = packet(format, 2, HEADER_SIZE + cars * LAP_CAR_SIZE + 2);
         for (idx, time) in [90_500u32, 90_000, 89_500].into_iter().enumerate() {
             let base = HEADER_SIZE + idx * LAP_CAR_SIZE;
@@ -354,7 +358,10 @@ mod tests {
             tracker.ingest(decode_packet(&staggered).unwrap(), &config);
             tracker.store_raw_lap_packet(&staggered);
             staggered[HEADER_SIZE + 33] = 7;
-            tracker.ingest(decode_packet_with_options(&staggered, false).unwrap(), &config);
+            tracker.ingest(
+                decode_packet_with_options(&staggered, false).unwrap(),
+                &config,
+            );
             tracker.store_raw_lap_packet(&staggered);
             let grid = tracker.refresh_race_position_now().unwrap();
             assert_eq!(grid.cars_ahead[0].pace_samples, Some(4));

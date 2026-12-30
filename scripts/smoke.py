@@ -158,6 +158,26 @@ class Client:
         return text if name == "get_hotlap_csv" else json.loads(text)
 
 
+def check_split_post(client):
+    """The Windows accept loop must wait for separately delivered headers and JSON."""
+    body = b'{"jsonrpc":"2.0","id":7,"method":"tools/list"}'
+    with socket.create_connection((HOST, client.port), timeout=5) as sock:
+        sock.sendall((f"POST /mcp HTTP/1.1\r\nHost: {HOST}:{client.port}\r\n"
+                      f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n"
+                      "Connection: close\r\n\r\n").encode())
+        time.sleep(0.12)
+        sock.sendall(body[:10])
+        time.sleep(0.12)
+        sock.sendall(body[10:])
+        with http.client.HTTPResponse(sock) as response:
+            response.begin()
+            check(response.status == 200, "Split HTTP request failed")
+            result = json.loads(response.read())
+            check(result["id"] == 7 and {t["name"] for t in result["result"]["tools"]} == TOOLS,
+                  "Split HTTP response was incomplete")
+    print("Split HTTP headers and JSON body passed.")
+
+
 def exercise(client, udp_port, mock, root):
     health = client.until(API + "health", lambda h: h.get("udp_port") == udp_port, 25)
     check(health["status"] == "ok" and health["standalone"]
@@ -178,6 +198,7 @@ def exercise(client, udp_port, mock, root):
                           ("radio/reply", {"radio_reply": "Box", "run_game_command": "Box"}),
                           ("radio/heartbeat", {"dll_version": "mock", "mfd_available": True})]:
         client.request(API + path, payload, expected=403)
+    check_split_post(client)
     client.rpc("initialize", {"protocolVersion": "2025-03-26"})
     tools = client.rpc("tools/list", {})["tools"]
     check({t["name"] for t in tools} == TOOLS, "Unexpected MCP tools")

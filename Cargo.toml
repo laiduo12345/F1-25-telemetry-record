@@ -4,7 +4,7 @@ name = "f1-ai-engineer-helper"
 version = "0.6.2"
 edition = "2024"
 license = "MIT"
-description = "Swofty Launcher addon for exporting F1 25 / F1 26 UDP telemetry, built-in MCP server (Antigravity), DeepSeek API race engineer, and in-game voice radio / MFD integration."
+description = "Standalone F1 25 race engineer with UDP telemetry, desktop radio, strategy advice and MCP. Includes the legacy offline Swofty helper."
 publish = false
 
 [lib]

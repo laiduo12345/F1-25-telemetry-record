@@ -173,8 +173,11 @@ struct ParsedHttpRequest {
 }
 
 fn read_http_request(stream: &mut TcpStream) -> Option<ParsedHttpRequest> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
+    // Windows can inherit the listener's nonblocking mode on accepted sockets.
+    // A worker must wait for the body when the headers arrive in a separate write.
+    stream.set_nonblocking(false).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
+    stream.set_write_timeout(Some(Duration::from_secs(15))).ok()?;
 
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 2048];
@@ -266,7 +269,7 @@ fn read_http_request(stream: &mut TcpStream) -> Option<ParsedHttpRequest> {
         while fixed.len() < content_length {
             let n = stream.read(&mut chunk).ok()?;
             if n == 0 {
-                break;
+                return None;
             }
             fixed.extend_from_slice(&chunk[..n]);
         }

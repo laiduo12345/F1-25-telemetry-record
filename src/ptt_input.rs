@@ -434,7 +434,8 @@ fn run_ptt_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
                             }
                         }
                     }
-                }).ok();
+                })
+                .ok();
             if dispatch.is_none() {
                 let _ = stop_mic_capture_wav(&cache_dir);
                 let mut app = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -445,7 +446,11 @@ fn run_ptt_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
         thread::sleep(Duration::from_millis(20));
     }
     if holding {
-        let cache = state.lock().unwrap_or_else(|e| e.into_inner()).cache_dir.clone();
+        let cache = state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cache_dir
+            .clone();
         let _ = stop_mic_capture_wav(&cache);
     }
 }
