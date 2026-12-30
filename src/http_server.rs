@@ -90,8 +90,11 @@ fn run_http_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
                 Ok(l) => {
                     let _ = l.set_nonblocking(true);
                     listener = Some(l);
-                    write_port_hint(desired_port);
+
                     let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                    if !guard.config.standalone {
+                        write_port_hint(desired_port);
+                    }
                     guard.mcp_bound_port = Some(desired_port);
                     guard.mcp_error = None;
                     guard.bump_ui_version();
@@ -102,6 +105,7 @@ fn run_http_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
                     guard.mcp_error =
                         Some(format!("Failed to bind 127.0.0.1:{desired_port}: {err}"));
                     guard.bump_ui_version();
+                    drop(guard);
                     thread::sleep(Duration::from_millis(800));
                     continue;
                 }
@@ -165,6 +169,7 @@ struct ParsedHttpRequest {
     path: String,
     query: String,
     body: Vec<u8>,
+    trusted_local_request: bool,
 }
 
 fn read_http_request(stream: &mut TcpStream) -> Option<ParsedHttpRequest> {
@@ -201,11 +206,27 @@ fn read_http_request(stream: &mut TcpStream) -> Option<ParsedHttpRequest> {
         .map(|(p, q)| (p.to_string(), q.to_string()))
         .unwrap_or_else(|| (full_target.to_string(), String::new()));
 
+    // The desktop UI is served from the same loopback socket as its API.
+    // Require a literal loopback Host, same-origin browser requests and JSON POSTs.
+    let authority = stream.local_addr().ok()?.to_string();
+    let expected_origin = format!("http://{authority}");
+    let mut host_ok = false;
+    let mut origin_ok = true;
+    let mut is_json = false;
     let mut content_length: usize = 0;
     let mut is_chunked = false;
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
-            if k.eq_ignore_ascii_case("content-length") {
+            if k.eq_ignore_ascii_case("host") {
+                if host_ok { return None; }
+                host_ok = v.trim() == authority;
+            } else if k.eq_ignore_ascii_case("origin") {
+                origin_ok &= v.trim() == expected_origin;
+            } else if k.eq_ignore_ascii_case("sec-fetch-site") {
+                origin_ok &= matches!(v.trim(), "same-origin" | "none");
+            } else if k.eq_ignore_ascii_case("content-type") {
+                is_json = v.split(';').next()?.trim().eq_ignore_ascii_case("application/json");
+            } else if k.eq_ignore_ascii_case("content-length") {
                 content_length = v.trim().parse().unwrap_or(0);
             } else if k.eq_ignore_ascii_case("transfer-encoding")
                 && v.to_ascii_lowercase().contains("chunked")
@@ -248,6 +269,7 @@ fn read_http_request(stream: &mut TcpStream) -> Option<ParsedHttpRequest> {
     };
 
     Some(ParsedHttpRequest {
+        trusted_local_request: host_ok && origin_ok && (method != "POST" || is_json),
         method,
         path,
         query,
@@ -320,6 +342,53 @@ fn handle_connection(mut stream: TcpStream, state: Arc<Mutex<AppState>>, stop: A
         return;
     };
 
+    let standalone = state.lock().unwrap_or_else(|e| e.into_inner()).config.standalone;
+    if standalone {
+        if !req.trusted_local_request {
+            send_json(&mut stream, "403 Forbidden", &json!({"error":"Use the local dashboard or a loopback JSON client"}));
+            return;
+        }
+        use crate::standalone as desk;
+        let handled = match (req.method.as_str(), req.path.as_str()) {
+            ("GET", "/") => {
+                send_response(&mut stream, "200 OK", "text/html; charset=utf-8", include_bytes!("dashboard.html"));
+                return;
+            }
+            ("GET", "/api/v1/settings") => {
+                let app = state.lock().unwrap_or_else(|e| e.into_inner());
+                Some(Ok(desk::settings(&app.config)))
+            }
+            ("POST", "/api/v1/settings") => {
+                let body = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+                let mut app = state.lock().unwrap_or_else(|e| e.into_inner());
+                Some(desk::update(&mut app, &body))
+            }
+            ("POST", "/api/v1/ptt-bind") => Some(desk::bind(&state)),
+            ("POST", "/api/v1/test-audio") => {
+                Some(crate::playback::test_audio(&state).map(|_| json!({"ok":true})))
+            }
+            ("GET", "/api/v1/health") => {
+                let app = state.lock().unwrap_or_else(|e| e.into_inner());
+                Some(Ok(desk::health(&app)))
+            }
+            // Only these existing routes may run without the addon. No bridge,
+            // heartbeat, voice takeover, commands, or outbound queue endpoints.
+            ("GET", "/api/v1/summary" | "/api/v1/hotlap" | "/api/v1/laps"
+                | "/api/v1/events" | "/api/v1/radio/requests" | "/mcp")
+            | ("POST", "/mcp" | "/api/v1/radio/ask") => None,
+            _ => {
+                send_json(&mut stream, "403 Forbidden", &json!({"error":"Unavailable in standalone mode"}));
+                return;
+            }
+        };
+        if let Some(result) = handled {
+            match result {
+                Ok(obj) => send_json(&mut stream, "200 OK", &obj),
+                Err(error) => send_json(&mut stream, "400 Bad Request", &json!({"error":error})),
+            }
+            return;
+        }
+    }
     if req.method == "OPTIONS" {
         send_response(&mut stream, "204 No Content", "text/plain", b"");
         return;
@@ -834,7 +903,7 @@ fn handle_connection(mut stream: TcpStream, state: Arc<Mutex<AppState>>, stop: A
         ("POST", "/api/v1/radio/ask") => {
             let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
             let text = body["text"].as_str().unwrap_or_default().trim().to_string();
-            let source = body["source"].as_str().unwrap_or("api");
+            let source = if standalone { "dashboard" } else { body["source"].as_str().unwrap_or("api") };
             if text.is_empty() {
                 send_json(
                     &mut stream,
@@ -949,7 +1018,6 @@ fn serve_sse_stream(mut stream: TcpStream, state: Arc<Mutex<AppState>>, stop: Ar
         "HTTP/1.1 200 OK\r\n",
         "Content-Type: text/event-stream\r\n",
         "Cache-Control: no-cache\r\n",
-        "Access-Control-Allow-Origin: *\r\n",
         "Connection: keep-alive\r\n\r\n",
         "event: connected\ndata: {\"status\":\"ok\"}\n\n"
     );
@@ -998,7 +1066,7 @@ fn send_json(stream: &mut TcpStream, status: &str, value: &Value) {
 
 fn send_response(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) {
     let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Accept, Mcp-Session-Id\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\nConnection: close\r\n\r\n",
         body.len()
     );
     let _ = stream.write_all(header.as_bytes());

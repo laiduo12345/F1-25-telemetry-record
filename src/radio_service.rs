@@ -488,7 +488,8 @@ pub fn submit_radio_question(
         )
     };
 
-    let allow_mfd = !source.starts_with("auto_strategy:") || cfg.auto_strategy_allow_mfd_actions;
+    let allow_mfd = !cfg.standalone
+        && (!source.starts_with("auto_strategy:") || cfg.auto_strategy_allow_mfd_actions);
     let is_en = cfg.engineer_language == "en";
     let (effective_pid, persona_display_name, full_style_instruction) =
         resolve_persona_prompt_context(&cfg, &export_root);
@@ -613,7 +614,10 @@ pub fn submit_radio_question(
                             } else {
                                 "manual"
                             };
-                            let linked_cmd_id = if reply.car_setup_patch.is_some()
+                            let linked_cmd_id = if cfg.standalone {
+                                crate::standalone::suggest(&mut guard, reply.car_setup_patch.as_ref());
+                                None
+                            } else if reply.car_setup_patch.is_some()
                                 || reply.pit_strategy_patch.is_some()
                             {
                                 let cmd_req = AiCommandRequest {
@@ -804,7 +808,8 @@ pub fn submit_radio_audio_question(
         )
     };
 
-    let allow_mfd = !source.starts_with("auto_strategy:") || cfg.auto_strategy_allow_mfd_actions;
+    let allow_mfd = !cfg.standalone
+        && (!source.starts_with("auto_strategy:") || cfg.auto_strategy_allow_mfd_actions);
     let is_en = cfg.engineer_language == "en";
     let (effective_pid, persona_display_name, full_style_instruction) =
         resolve_persona_prompt_context(&cfg, &export_root);
@@ -881,7 +886,10 @@ pub fn submit_radio_audio_question(
                         } else {
                             "manual"
                         };
-                        let linked_cmd_id = if reply.car_setup_patch.is_some()
+                        let linked_cmd_id = if cfg.standalone {
+                                crate::standalone::suggest(&mut guard, reply.car_setup_patch.as_ref());
+                                None
+                            } else if reply.car_setup_patch.is_some()
                             || reply.pit_strategy_patch.is_some()
                         {
                             let cmd_req = AiCommandRequest {
@@ -1020,7 +1028,7 @@ pub fn submit_external_radio_reply(
 
     let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
     let allow_mfd_setting = guard.config.auto_strategy_allow_mfd_actions;
-    let mfd_blocked = guard
+    let mfd_blocked = cfg.standalone || guard
         .radio_hub
         .is_auto_strategy_mfd_blocked(request_id, allow_mfd_setting)
         || (request_id.is_none()
@@ -1036,7 +1044,10 @@ pub fn submit_external_radio_reply(
     } else {
         "next_garage_or_pit"
     };
-    let linked_cmd_id = if car_setup_patch.is_some() || pit_strategy_patch.is_some() {
+    let linked_cmd_id = if cfg.standalone {
+        crate::standalone::suggest(&mut guard, car_setup_patch.as_ref());
+        None
+    } else if car_setup_patch.is_some() || pit_strategy_patch.is_some() {
         let cmd_req = AiCommandRequest {
             schema_version: 1,
             command_id: None,
@@ -1175,6 +1186,9 @@ pub fn execute_mfd_strategy_command(
 ) -> Result<(Option<QueuedAiCommand>, OutboundRadioItem), String> {
     let (cfg, cache_dir, player_idx) = {
         let guard = state.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.config.standalone {
+            return Err("Standalone mode only provides advice".into());
+        }
         if guard
             .radio_hub
             .is_auto_strategy_mfd_blocked(None, guard.config.auto_strategy_allow_mfd_actions)

@@ -5123,8 +5123,41 @@ fn test_native_multimodal_audio_passthrough_and_silence_filter() {
             .unwrap()
             .into_json()
             .unwrap();
-    assert_eq!(resp["handled_directly"], true);
-    assert_eq!(resp["heard_text"], "AI Radio Audio");
+    #[cfg(not(windows))]
+    {
+        // The non-Windows capture backend consumes the pre-recorded fixture.
+        assert_eq!(resp["handled_directly"], true);
+        assert_eq!(resp["heard_text"], "AI Radio Audio");
+    }
+    #[cfg(windows)]
+    {
+        // WinMM must reject a stop without a live recording, even if an old WAV
+        // exists. Feed the fixture at the post-capture boundary instead of
+        // requiring a physical microphone or replaying stale audio in production.
+        assert_eq!(resp["handled_directly"], false);
+        assert_eq!(resp["heard_text"], "");
+        {
+            let guard = shared.lock().unwrap();
+            assert!(guard.radio_hub.requests.is_empty());
+            assert!(
+                guard
+                    .radio_hub
+                    .last_stt_error
+                    .as_deref()
+                    .is_some_and(|err| err.contains("not active"))
+            );
+        }
+        let path = tmp_dir.join("voice_capture.wav");
+        let clip = f1_ai_engineer::voice_io::load_captured_wav_clip(&path).unwrap();
+        assert!(clip.is_speech_like);
+        f1_ai_engineer::radio_service::submit_radio_audio_question(
+            &shared,
+            "voice",
+            clip.wav_bytes,
+            clip.capture_summary,
+        )
+        .unwrap();
+    }
 
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {

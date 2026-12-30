@@ -36,6 +36,14 @@ impl Host {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
+    if args.iter().any(|a| a == "--standalone") {
+        let result = f1_ai_engineer::standalone::run(args.into_iter());
+        if result != std::process::ExitCode::SUCCESS {
+            std::process::exit(1);
+        }
+        return;
+    }
+
     // Standalone stdio MCP mode (`f1-ai-engineer-helper --mcp [--api-url ...] [--export-dir ...]`).
     if args.iter().any(|a| a == "--mcp") {
         let mut api_url = "http://127.0.0.1:20779".to_string();

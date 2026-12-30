@@ -35,6 +35,8 @@ impl UdpWorker {
 }
 
 fn run_udp_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
+    let standalone = state.lock().unwrap_or_else(|e| e.into_inner()).config.standalone;
+    let bind_ip = if standalone { "127.0.0.1" } else { "0.0.0.0" };
     let mut active_port: Option<u16> = None;
     let mut socket: Option<UdpSocket> = None;
     let mut buf = [0u8; 4096];
@@ -52,7 +54,7 @@ fn run_udp_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
             let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
             desired_port = guard.config.udp_port;
             forward_addr = guard.config.udp_forward_addr.clone();
-            if guard.config.watch_command_file
+            if !standalone && guard.config.watch_command_file
                 && let Ok(true) = poll_pending_command_file(&mut guard)
             {
                 guard.bump_ui_version();
@@ -70,7 +72,7 @@ fn run_udp_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
         if active_port != Some(desired_port) || socket.is_none() {
             socket = None;
             active_port = Some(desired_port);
-            match UdpSocket::bind(("0.0.0.0", desired_port)) {
+            match UdpSocket::bind((bind_ip, desired_port)) {
                 Ok(sock) => {
                     let _ = sock.set_read_timeout(Some(Duration::from_millis(200)));
                     socket = Some(sock);
@@ -86,6 +88,7 @@ fn run_udp_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
                     guard.udp_error = Some(format!("Failed to bind UDP :{desired_port}: {err}"));
                     guard.bump_ui_version();
                     last_ui_bump = Instant::now();
+                    drop(guard);
                     thread::sleep(Duration::from_millis(800));
                     continue;
                 }
@@ -98,6 +101,9 @@ fn run_udp_loop(state: Arc<Mutex<AppState>>, stop: Arc<AtomicBool>) {
 
         match sock.recv_from(&mut buf) {
             Ok((len, _src)) => {
+                if standalone && (len < 29 || buf[6] == crate::protocol::PACKET_ID_SWOFTY_TRACK) {
+                    continue;
+                }
                 if !forward_addr.is_empty() {
                     let _ = sock.send_to(&buf[..len], &forward_addr);
                 }

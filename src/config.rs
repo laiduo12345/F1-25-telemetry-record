@@ -374,6 +374,9 @@ impl CliProvider {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AddonConfig {
+    /// Process mode, set only at startup. JSON cannot grant game control.
+    #[serde(skip)]
+    pub standalone: bool,
     /// UDP port to listen on for F1 25 / F1 26 telemetry packets.
     pub udp_port: u16,
     /// Optional UDP forward target (e.g. `127.0.0.1:20778`) to share UDP packets with SimHub, etc.
@@ -509,6 +512,7 @@ pub struct AddonConfig {
 impl Default for AddonConfig {
     fn default() -> Self {
         Self {
+            standalone: false,
             udp_port: 20777,
             udp_forward_addr: String::new(),
             sampling_mode: SamplingMode::Hz5,

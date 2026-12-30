@@ -17,6 +17,8 @@ pub struct AppState {
     pub config: AddonConfig,
     pub tracker: TelemetryTracker,
     pub command_bridge: CommandBridge,
+    /// Display-only recommended setup keyed by session. Never passed to CommandBridge.
+    pub suggested_setup: Option<(Option<u64>, serde_json::Value)>,
     pub radio_hub: RadioHub,
     pub agy_bridge: AgyCliBridge,
 
@@ -47,7 +49,9 @@ impl AppState {
     pub fn new(data_dir: PathBuf, cache_dir: PathBuf, config: AddonConfig) -> Self {
         let mut command_bridge = CommandBridge::new();
         let commands_dir = config.commands_dir(&data_dir);
-        command_bridge.load_existing_queue(&commands_dir);
+        if !config.standalone {
+            command_bridge.load_existing_queue(&commands_dir);
+        }
 
         Self {
             data_dir,
@@ -55,6 +59,7 @@ impl AppState {
             config,
             tracker: TelemetryTracker::new(),
             command_bridge,
+            suggested_setup: None,
             radio_hub: RadioHub::new(),
             agy_bridge: AgyCliBridge::new(),
             udp_bound_port: None,
